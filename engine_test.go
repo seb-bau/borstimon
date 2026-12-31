@@ -58,7 +58,7 @@ func TestLocalPing(t *testing.T) {
 }
 
 func TestAccess(t *testing.T) {
-	handler := routes(nil, "prototype")
+	handler := routes(nil, "prototype", nil)
 	for _, test := range []struct{ host, origin, kind string }{
 		{"example.org", "", "application/json"},
 		{"localhost", "https://example.org", "application/json"},
@@ -100,7 +100,7 @@ func TestPostgres(t *testing.T) {
 	execSQL("SET search_path TO " + ns)
 	execSQL(schema)
 	execSQL(schema)
-	handler := routes(db, "prototype")
+	handler := routes(db, "prototype", make([]byte, 32))
 	call := func(method, path, body string, want int) string {
 		t.Helper()
 		req := httptest.NewRequest(method, "http://127.0.0.1:8787/api/devices"+path, strings.NewReader(body))

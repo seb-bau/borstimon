@@ -1,3 +1,4 @@
 /borstimon
 *.test
 .env
+/.borstimon/

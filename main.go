@@ -49,12 +49,18 @@ func serve() error {
 	if _, err := os.Stat(web + "/live.html"); err != nil {
 		return err
 	}
-	server := http.Server{Addr: "127.0.0.1:8787", Handler: routes(db, web), ReadTimeout: 10 * time.Second, WriteTimeout: 20 * time.Second, IdleTimeout: 60 * time.Second}
+	key, err := loadKey(os.Getenv("STATE_DIRECTORY"))
+	if err != nil {
+		return err
+	}
+	server := http.Server{Addr: "127.0.0.1:8787", Handler: routes(db, web, key), ReadTimeout: 10 * time.Second, WriteTimeout: 20 * time.Second, IdleTimeout: 60 * time.Second}
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
 		engine{db, runPing}.run(ctx)
 	}()
+	snmpDone := make(chan struct{})
+	go func() { defer close(snmpDone); snmpEngine{db, key}.run(ctx) }()
 	failed := make(chan error, 1)
 	go func() {
 		log.Printf("BorstiMon läuft auf http://%s", server.Addr)
@@ -69,6 +75,7 @@ func serve() error {
 		err = server.Shutdown(shutdown)
 	}
 	<-done
+	<-snmpDone
 	if errors.Is(err, http.ErrServerClosed) {
 		return nil
 	}

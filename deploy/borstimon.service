@@ -6,6 +6,8 @@ Wants=postgresql.service
 [Service]
 Type=simple
 User=borstimon
+StateDirectory=borstimon
+StateDirectoryMode=0700
 Group=borstimon
 WorkingDirectory=/usr/share/borstimon
 Environment=BORSTIMON_WEB=/usr/share/borstimon

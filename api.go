@@ -16,14 +16,14 @@ import (
 )
 
 const inventory = `
-SELECT COALESCE(json_agg(json_build_object(
+SELECT COALESCE(json_agg(json_build_object(` + snmpInventory + `
  'id',d.id,'name',d.name,'address',d.address,'group',d.group_name,
  'interval',s.interval_s,'paused',s.paused,'busy',s.busy_until>now(),
  'at',p.measured_at,'avg',p.avg_ms,'min',p.min_ms,'max',p.max_ms,
  'loss',p.loss,'problem',p.problem,
  'stale',p.measured_at < now() - (s.interval_s*2+10)*interval '1 second'
  ) ORDER BY d.group_name,d.name,d.id),'[]'::json)
-FROM devices d
+FROM devices d LEFT JOIN snmp_devices c ON c.device_id=d.id
 LEFT JOIN ping_sensors s ON s.device_id=d.id
 LEFT JOIN LATERAL (
  SELECT * FROM ping_samples WHERE sensor_id=s.id ORDER BY measured_at DESC LIMIT 1
@@ -59,7 +59,7 @@ func rowJSON(w http.ResponseWriter, row *sql.Row) {
 }
 
 func decode(w http.ResponseWriter, r *http.Request, target any) bool {
-	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16384))
 	decoder.DisallowUnknownFields()
 	if decoder.Decode(target) != nil || decoder.Decode(new(any)) != io.EOF {
 		http.Error(w, "Ungültige Eingabe.", 400)
@@ -68,9 +68,9 @@ func decode(w http.ResponseWriter, r *http.Request, target any) bool {
 	return true
 }
 
-func routes(db *sql.DB, web string) http.Handler {
+func routes(db *sql.DB, web string, key []byte) http.Handler {
 	mux := http.NewServeMux()
-	for _, file := range []string{"live.html", "live.js", "style.css", "borstimon.webp"} {
+	for _, file := range []string{"live.html", "live.js", "snmp.js", "style.css", "borstimon.webp"} {
 		path := "/" + file
 		if file == "live.html" {
 			path = "/{$}"
@@ -106,11 +106,34 @@ func routes(db *sql.DB, web string) http.Handler {
 			handle(w, r)
 		})
 	}
+	service := snmpEngine{db, key}
+	deviceRoute("PUT /api/devices/{id}/snmp", service.configure)
+	deviceRoute("GET /api/devices/{id}/snmp/ports", service.inspect)
+	deviceRoute("GET /api/devices/{id}/snmp/browse", service.inspect)
+	deviceRoute("POST /api/devices/{id}/sensors", service.add)
+	deviceRoute("PUT /api/devices/{id}/sensors/{sensor}", service.update)
+	deviceRoute("DELETE /api/devices/{id}/sensors/{sensor}", func(w http.ResponseWriter, r *http.Request) {
+		id, err := strconv.ParseInt(r.PathValue("sensor"), 10, 64)
+		if err != nil || id < 1 {
+			http.Error(w, "Ungültiger Sensor.", 400)
+			return
+		}
+		rowJSON(w, db.QueryRowContext(r.Context(), `DELETE FROM snmp_sensors WHERE id=$1 AND device_id=$2 RETURNING json_build_object('id',id)`, id, r.PathValue("id")))
+	})
 	deviceRoute("GET /api/devices/{id}/history", func(w http.ResponseWriter, r *http.Request) {
 		hours, _ := strconv.Atoi(r.URL.Query().Get("hours"))
 		bucket := map[int]int{1: 5, 24: 300, 168: 1800}[hours]
 		if bucket == 0 {
 			http.Error(w, "Ungültiger Zeitraum.", 400)
+			return
+		}
+		if sensor := r.URL.Query().Get("sensor"); sensor != "" {
+			id, err := strconv.ParseInt(sensor, 10, 64)
+			if err != nil || id < 1 {
+				http.Error(w, "Ungültiger Sensor.", 400)
+				return
+			}
+			rowJSON(w, db.QueryRowContext(r.Context(), snmpHistory, r.PathValue("id"), hours, bucket, id))
 			return
 		}
 		rowJSON(w, db.QueryRowContext(r.Context(), history, r.PathValue("id"), hours, bucket))
@@ -123,7 +146,7 @@ func routes(db *sql.DB, web string) http.Handler {
 		if !decode(w, r, &input) {
 			return
 		}
-		if input.Interval != 30 && input.Interval != 60 && input.Interval != 300 {
+		if !validInterval(input.Interval) {
 			http.Error(w, "Ungültiges Intervall.", 400)
 			return
 		}

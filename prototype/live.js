@@ -17,7 +17,8 @@ function state(item) {
   if (item.paused) return 'paused'
   if (!item.at) return 'pending'
   if (item.stale) return 'stale'
-  if (item.problem) return 'failed'
+  if (item.problem || item.status === 2) return 'failed'
+  if (item.kind && item.incoming == null) return 'pending'
   return item.loss ? 'warn' : 'ok'
 }
 
@@ -42,6 +43,7 @@ function message(error, target = get('error')) {
 
 function choose(id) {
   selected = id
+  activeSensor = null
   location.hash = String(id)
   document.body.classList.remove('menu')
   metric = 'avg'
@@ -74,8 +76,9 @@ function renderTree() {
     for (const item of items) {
       const button = document.createElement('button')
       const dot = document.createElement('i')
-      dot.className = 'dot ' + state(item)
-      button.title = item.address + ' · ' + states[state(item)]
+      const summary = deviceState(item)
+      dot.className = 'dot ' + summary
+      button.title = item.address + ' · ' + states[summary]
       button.setAttribute('aria-current', item.id === selected)
       button.append(dot, item.name)
       button.onclick = () => choose(item.id)
@@ -85,29 +88,38 @@ function renderTree() {
   if (!groups.size) tree.textContent = devices.length ? 'Keine Treffer' : 'Keine Geräte'
 }
 
-function graph(data, interval) {
+function graph(data, interval, kind) {
   const end = Date.parse(data.now)
   const span = hours * 3600000
   const gap = Math.max(interval * 2.2, {1: 10, 24: 600, 168: 3600}[hours]) * 1000
-  const unit = metric === 'avg' ? 'ms' : '%'
-  const maximum = metric === 'loss' ? 100 : Math.max(.001, ...data.points.map(point => point.avg || 0)) * 1.1
+  const keys = kind === 'traffic' ? ['incoming','outgoing'] : [kind ? 'incoming' : metric]
+  const trafficPeak = Math.max(0, ...data.points.map(point => Math.max(point.incoming || 0,point.outgoing || 0)))
+  const scale = trafficPeak >= 1e9 ? 3 : trafficPeak >= 1e6 ? 2 : trafficPeak >= 1000 ? 1 : 0
+  const unit = kind === 'traffic' ? ['bit/s','kbit/s','Mbit/s','Gbit/s'][scale] : kind ? '' : metric === 'avg' ? 'ms' : '%'
+  const divisor = kind === 'traffic' ? 1000 ** scale : 1
+  const peak = Math.max(.001, ...data.points.flatMap(point => keys.map(key => Math.abs(point[key] || 0) / divisor)))
+  const maximum = unit === '%' ? 100 : peak * 1.1
+  const minimum = data.points.some(point => keys.some(key => point[key] < 0)) ? -maximum : 0
   const paths = []
-  let previous
-  for (const point of data.points) {
-    const value = point[metric]
-    if (value == null) {
-      previous = null
-      continue
+  for (const key of keys) {
+    const color = key === 'outgoing' ? '#7453ce' : '#007a70'
+    let previous
+    for (const point of data.points) {
+      if (point[key] == null) {
+        previous = null
+        continue
+      }
+      const value = point[key] / divisor
+      const time = Date.parse(point.at)
+      const x = (1 - (end - time) / span) * 900
+      const y = 172 * (maximum - value) / (maximum - minimum)
+      if (previous && time - previous.time <= gap) {
+        paths.push(`<path d="M${previous.x} ${previous.y}L${x} ${y}" stroke="${color}" stroke-width="2" vector-effect="non-scaling-stroke"/>`)
+      }
+      const title = new Date(time).toLocaleString('de-DE') + ' · ' + (kind === 'traffic' ? (key === 'incoming' ? 'Empfang ' : 'Versand ') + bandwidth(point[key]) : format(value, unit))
+      paths.push(`<circle cx="${x}" cy="${y}" r="3" fill="${color}"><title>${title}</title></circle>`)
+      previous = { x, y, time }
     }
-    const time = Date.parse(point.at)
-    const x = (1 - (end - time) / span) * 900
-    const y = 172 * (1 - value / maximum)
-    if (previous && time - previous.time <= gap) {
-      paths.push(`<path d="M${previous.x} ${previous.y}L${x} ${y}" stroke="currentColor" stroke-width="2" vector-effect="non-scaling-stroke"/>`)
-    }
-    const title = new Date(time).toLocaleString('de-DE') + ' · ' + format(value, unit)
-    paths.push(`<circle cx="${x}" cy="${y}" r="3" fill="currentColor"><title>${title}</title></circle>`)
-    previous = { x, y, time }
   }
   if (!paths.length) return '<div class="empty">Noch keine Messwerte für diesen Zeitraum.</div>'
   const times = [1, .75, .5, .25, 0].map(part => {
@@ -116,7 +128,7 @@ function graph(data, interval) {
     return '<span>' + date.toLocaleString('de-DE', options) + '</span>'
   })
   return `<div class="chart">
-    <div class="scale"><span>${format(maximum, unit)}</span><span>${format(maximum / 2, unit)}</span><span>0</span></div>
+    <div class="scale"><span>${format(maximum, unit)}</span><span>${format((maximum + minimum) / 2, unit)}</span><span>${format(minimum, unit)}</span></div>
     <svg viewBox="0 0 900 172" preserveAspectRatio="none" aria-label="Messverlauf">
       <path d="M0 0H900 M0 86H900 M0 172H900" stroke="#dce4ef" stroke-dasharray="4 4"/>
       ${paths.join('')}
@@ -124,28 +136,35 @@ function graph(data, interval) {
     <div class="time">${times.join('')}</div></div>`
 }
 
-function render(item, data) {
-  get('path').textContent = item ? 'Geräte / ' + item.group : 'Geräte'
-  get('detail').hidden = !item
+function render(device, data) {
+  const item = selectedSensor(device)
+  get('list').hidden = true
+  get('path').textContent = device ? 'Geräte / ' + device.group : 'Geräte'
+  get('detail').hidden = !device
   get('device').innerHTML = '<div><h1></h1><span></span></div><button class="primary" id="configure"></button>'
   const title = get('device').querySelector('h1')
   const configure = get('configure')
-  if (!item) {
+  if (!device) {
     title.textContent = 'Erstes Gerät anlegen'
     get('device').querySelector('span').textContent = 'Für einen lokalen Test kannst du 127.0.0.1 verwenden.'
     configure.textContent = '＋ Gerät hinzufügen'
     configure.onclick = addDevice
     return
   }
-  title.textContent = item.name
-  get('device').querySelector('span').textContent = item.address
-  configure.textContent = item.interval ? 'Sensor bearbeiten' : '＋ Sensor hinzufügen'
-  configure.onclick = () => pingDialog(item)
-  if (!item.interval) {
-    get('detail').innerHTML = '<div class="empty"><h2>Noch keine Sensoren</h2>Füge einen Ping-Sensor hinzu.</div><div class="actions"><button id="removeDevice">Gerät löschen</button></div>'
+  title.textContent = device.name
+  get('device').querySelector('span').textContent = device.address
+  configure.textContent = '＋ Sensor hinzufügen'
+  configure.onclick = () => sensorPicker(device)
+  renderSensors(device, item)
+  if (!item) {
+    get('detail').innerHTML = '<div class="empty"><h2>Noch keine Sensoren</h2>Füge einen Ping- oder SNMP-Sensor hinzu.</div><div class="actions"><button id="removeDevice">Gerät löschen</button></div>'
     get('removeDevice').onclick = () => {
-      if (confirm('Gerät löschen?')) action('/' + item.id, 'DELETE')
+      if (confirm('Gerät löschen?')) action('/' + device.id, 'DELETE')
     }
+    return
+  }
+  if (item.kind) {
+    renderSNMP(device, item, data)
     return
   }
   const status = state(item)
@@ -163,7 +182,7 @@ function render(item, data) {
       <button data-metric="loss" aria-pressed="${metric === 'loss'}">Paketverlust</button></div>
     ${graph(data,item.interval)}
     <div class="actions"><small>Letzte Messung · ${last}</small>
-    <button id="now" ${item.paused || item.busy ? 'disabled' : ''}>${item.busy ? 'Misst …' : 'Jetzt prüfen'}</button>
+    <button id="edit">Bearbeiten</button><button id="now" ${item.paused || item.busy ? 'disabled' : ''}>${item.busy ? 'Misst …' : 'Jetzt prüfen'}</button>
     <button id="pause">${item.paused ? 'Fortsetzen' : 'Pausieren'}</button>
     <button id="remove">Sensor löschen</button></div>`
   get('problem').textContent = item.problem || ''
@@ -176,9 +195,10 @@ function render(item, data) {
   document.querySelectorAll('[data-metric]').forEach(button => {
     button.onclick = () => {
       metric = button.dataset.metric
-      render(item, data)
+      render(device, data)
     }
   })
+  get('edit').onclick = () => pingDialog(item)
   get('now').onclick = () => {
     get('now').disabled = true
     action('/' + item.id + '/check', 'POST')
@@ -195,7 +215,9 @@ async function refresh() {
   try {
     const items = await request('')
     const item = items.find(row => row.id === selected) || items[0]
-    const data = item?.interval ? await request(`/${item.id}/history?hours=${hours}`) : null
+    const sensor = selectedSensor(item)
+    const suffix = sensor?.kind ? '&sensor=' + sensor.id : ''
+    const data = sensor ? await request(`/${item.id}/history?hours=${hours}${suffix}`) : null
     if (current !== generation) return
     devices = items
     selected = item?.id
@@ -238,8 +260,9 @@ function dialog(title, fields, submit) {
     event.preventDefault()
     submit(new FormData(event.target), event.submitter?.value)
   }
-  modal.showModal()
-  modal.querySelector('input,select').focus()
+  modal.classList.remove('wide')
+  if (!modal.open) modal.showModal()
+  modal.querySelector('input,select,form button')?.focus()
 }
 
 function addDevice() {
@@ -257,7 +280,8 @@ function addDevice() {
         selected = id
         location.hash = String(id)
         document.body.classList.remove('menu')
-        if (next === 'add') pingDialog({ id, name: body.name })
+        activeSensor = null
+        if (next === 'add') sensorPicker({ id, name: body.name, sensors: [] })
       })
     })
   for (const group of new Set(devices.map(item => item.group))) get('groups').append(new Option(group))
@@ -271,7 +295,7 @@ function pingDialog(item) {
       <option value="300">5 Minuten</option></select></label>
     <p>Jede Messung erfasst Antwortzeit und Paketverlust aus drei Paketen.</p>
     <div class="actions"><button class="primary">${item.interval ? 'Speichern' : 'Ping hinzufügen'}</button></div>`,
-    fields => action('/' + item.id + '/ping', 'PUT', {interval:Number(fields.get('interval')), paused:!!item.paused}))
+    fields => action('/' + item.id + '/ping', 'PUT', {interval:Number(fields.get('interval')), paused:!!item.paused}, () => { activeSensor = 'ping' }))
   get('interval').value = item.interval || 60
 }
 

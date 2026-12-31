@@ -2,16 +2,18 @@
 
 # BorstiMon
 
-BorstiMon überwacht Geräte per ICMP von einem Ubuntu-Server aus. Pro Gerät lässt sich ein Ping-Sensor anlegen. Die deutsche Oberfläche zeigt Minimum, Mittelwert, Maximum und Paketverlust der letzten Messung sowie den Verlauf der Antwortzeit oder des Paketverlusts.
+BorstiMon überwacht Geräte per Ping und SNMPv2c. Wähle am Gerät einzelne Schnittstellen oder numerische Messwerte aus. Die deutsche Oberfläche erstellt für jeden Sensor einen Graphen und speichert die Historie in PostgreSQL.
 
-## Auf Ubuntu Server 24.04 LTS installieren
+## Auf Ubuntu Server 24.04 oder 26.04 LTS installieren
+
+Der Build benötigt Go ab 1.24. Auf Ubuntu 26.04 reicht das reguläre Go-Paket. Bei einem älteren Go ab 1.21 lädt `GOTOOLCHAIN=auto` die benötigte Toolchain über den Go-Modulproxy nach. Auf dem Zielgerät genügt ein vorhandener SNMPv2c-Dienst mit Lesezugriff.
 
 Die folgenden Befehle setzen eine lokale PostgreSQL-Standardinstallation mit Peer-Anmeldung und ein ausgechecktes Repository voraus. Führe sie im Projektverzeichnis aus. Für den Build muss der Go-Modulproxy erreichbar sein.
 
 ```bash
 sudo apt update
 sudo apt install golang-go postgresql iputils-ping curl
-go build -o borstimon .
+GOTOOLCHAIN=auto go build -o borstimon .
 sudo sh deploy/install.sh
 ```
 
@@ -28,12 +30,33 @@ ssh -N -L 8787:127.0.0.1:8787 benutzer@server
 
 1. Öffne [BorstiMon](http://127.0.0.1:8787) und wähle **Gerät hinzufügen**.
 2. Trage als Namen „Monitoring-Server“ und als Adresse `127.0.0.1` ein.
-3. Wähle **Speichern und Sensor hinzufügen** und dann **Ping hinzufügen**.
+3. Wähle **Speichern und Sensor hinzufügen** und dann **Ping · ICMP → Ping hinzufügen**.
 4. Die erste Messung wird sofort eingeplant. Die Anzeige aktualisiert sich alle vier Sekunden. Über **Jetzt prüfen** kannst du eine weitere Messung anfordern.
 
 Der Sensor sendet pro Messung drei Pakete über das lokale Programm `ping`. Du kannst ein Intervall von 30, 60 oder 300 Sekunden wählen. Eine fehlende Antwort auf alle drei Pakete ergibt 100 % Verlust und keine Latenz. Lokale Fehler wie fehlende ICMP-Rechte erhalten einen eigenen Fehlertext ohne erfundene Messwerte.
 
 PostgreSQL hält die Rohdaten sieben Tage vor. Für die Graphen bildet die API Mittelwerte über 5 Sekunden, 5 Minuten oder 30 Minuten, je nach gewähltem Zeitraum. Pausieren erhält die Historie. Löschen entfernt die zugehörigen Messwerte.
+
+## Schnittstellen überwachen
+
+1. Lege den Switch, Router oder Server über **Gerät hinzufügen** an.
+2. Wähle **Sensor hinzufügen → SNMPv2c · Schnittstellen und Traffic**. Beim ersten Mal fragt BorstiMon nach der Lese-Community und dem UDP-Port (standardmäßig 161). **Prüfen und speichern** testet den Zugang.
+3. Filtere die erkannten Schnittstellen nach Portname oder Beschreibung. Wähle einzelne Ports oder **Aktive auswählen**. Bereits angelegte Sensoren sind markiert.
+4. Übernimm das Intervall und bestätige die Auswahl. Pro Port wird ein Sensor angelegt. Klicke auf eine Sensorzeile, um die Kurven für Empfang und Versand zu öffnen.
+
+BorstiMon liest IF-MIB und IF-MIB-Erweiterungen aus. Es erkennt bis zu 2.048 Schnittstellen je Gerät und übernimmt bis zu 256 pro Auswahl. Namenswechsel am selben Index führen zu einer Fehlermeldung. Prüfe in diesem Fall die Zuordnung vor einer Neuanlage.
+
+Die erste Abfrage liefert den Zählerstand. Die zweite folgt nach etwa drei Sekunden. Erst dann lässt sich die Datenrate aus der Differenz und der verstrichenen Zeit berechnen. Danach gilt das gewählte Intervall. Neustarts, Zählerrücksetzungen und unbekannte Werte können Lücken erzeugen. Das verhindert irreführende Spitzen. BorstiMon bevorzugt 64-Bit-Zähler. Bei 32-Bit-Zählern muss die Geschwindigkeit bekannt und das Zeitfenster kurz genug sein, um Mehrfachüberläufe auszuschließen.
+
+## SNMP-Browser
+
+Öffne **SNMP-Browser** am Gerät. Der Browser startet beim Systemzweig `1.3.6.1.2.1.1`. Du kannst einen Teilbaum seitenweise mit je 64 Einträgen laden, die geladenen Werte filtern oder eine einzelne numerische OID abfragen. Die Oberfläche kennt gängige System- und Schnittstellennamen. Herstellerspezifische OIDs lassen sich über ihre Nummer verwenden. Mit **＋ Sensor** legst du für einen numerischen Eintrag einen Rohwert-Sensor an. Für Bandbreite nutze den Traffic-Sensor, der die Zählerdifferenz berechnet.
+
+## Zugang und Sicherung
+
+SNMPv2c überträgt die Community unverschlüsselt. Verwende für jedes Gerät einen Lesezugang im geschützten Verwaltungsnetz und beschränke ihn am Ziel auf die IP-Adresse von BorstiMon und die benötigten OIDs. BorstiMon verwendet nur Leseoperationen. Alle lokalen Benutzer mit API-Zugriff können freigegebene OIDs abfragen.
+
+Bei systemd liegt der Schlüssel für die verschlüsselten Communities unter `/var/lib/borstimon/snmp.key`. Sichere ihn getrennt von der Datenbank. Beim Wiederherstellen müssen diese Datei und die Datenbank zusammenpassen. Ohne den Schlüssel musst du die Communities erneut eingeben. Im Entwicklungsbetrieb verwendet BorstiMon `.borstimon/snmp.key` im Arbeitsverzeichnis, sofern `STATE_DIRECTORY` nicht gesetzt ist.
 
 ## Betrieb und Diagnose
 
@@ -68,7 +91,7 @@ Der letzte Aufruf benötigt eine eigene Testdatenbank mit Rechten zum Erstellen 
 
 ### Separate Oberflächendemo
 
-Die lokale Datei [prototype/index.html](prototype/index.html) enthält weiterhin den Entwurf mit simulierten Geräten und Sensoren. SNMPv2c, SSH, HTTPS und Skripte sind dort Vorschauen. Der laufende Dienst bietet ausschließlich den echten Ping-Sensor an und liefert keine Demo-Daten aus.
+Die lokale Datei [prototype/index.html](prototype/index.html) enthält weiterhin den Entwurf mit simulierten Geräten und Sensoren. SSH, HTTPS und Skripte sind weiterhin Vorschauen. Der laufende Dienst bietet Ping, SNMP-Traffic und numerische OID-Sensoren an und liefert keine Demo-Daten aus.
 
 ## Lizenz
 
