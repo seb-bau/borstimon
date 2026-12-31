@@ -16,7 +16,7 @@ import (
 )
 
 const inventory = `
-SELECT COALESCE(json_agg(json_build_object(` + snmpInventory + `
+SELECT COALESCE(json_agg(json_build_object(` + sshInventory + snmpInventory + `
  'id',d.id,'name',d.name,'address',d.address,'group',d.group_name,
  'interval',s.interval_s,'paused',s.paused,'busy',s.busy_until>now(),
  'at',p.measured_at,'avg',p.avg_ms,'min',p.min_ms,'max',p.max_ms,
@@ -24,7 +24,7 @@ SELECT COALESCE(json_agg(json_build_object(` + snmpInventory + `
  'stale',p.measured_at < now() - (s.interval_s*2+10)*interval '1 second'
  ) ORDER BY d.group_name,d.name,d.id),'[]'::json)
 FROM devices d LEFT JOIN snmp_devices c ON c.device_id=d.id
-LEFT JOIN snmp_groups g ON g.group_name=d.group_name
+LEFT JOIN snmp_groups g ON g.group_name=d.group_name` + sshJoins + `
 LEFT JOIN ping_sensors s ON s.device_id=d.id
 LEFT JOIN LATERAL (
  SELECT * FROM ping_samples WHERE sensor_id=s.id ORDER BY measured_at DESC LIMIT 1
@@ -71,7 +71,7 @@ func decode(w http.ResponseWriter, r *http.Request, target any) bool {
 
 func routes(db *sql.DB, web string, key []byte) http.Handler {
 	mux := http.NewServeMux()
-	for _, file := range []string{"live.html", "live.js", "snmp.js", "style.css", "borstimon.webp"} {
+	for _, file := range []string{"live.html", "live.js", "snmp.js", "ssh.js", "style.css", "borstimon.webp"} {
 		path := "/" + file
 		if file == "live.html" {
 			path = "/{$}"
@@ -95,7 +95,8 @@ func routes(db *sql.DB, web string, key []byte) http.Handler {
 			http.Error(w, "Bitte Namen, Gruppe und eine gültige IP-Adresse oder einen DNS-Namen angeben.", 400)
 			return
 		}
-		rowJSON(w, db.QueryRowContext(r.Context(), `INSERT INTO devices(name,address,group_name) VALUES($1,$2,$3) RETURNING json_build_object('id',id,'port',(SELECT port FROM snmp_groups WHERE group_name=$3))`, name, address, group))
+		rowJSON(w, db.QueryRowContext(r.Context(), `INSERT INTO devices(name,address,group_name) VALUES($1,$2,$3) RETURNING json_build_object('id',id,'port',(SELECT port FROM snmp_groups WHERE group_name=$3),
+    'sshPort',(SELECT port FROM ssh_groups WHERE group_name=$3))`, name, address, group))
 	})
 	deviceRoute := func(pattern string, handle http.HandlerFunc) {
 		mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
@@ -107,7 +108,13 @@ func routes(db *sql.DB, web string, key []byte) http.Handler {
 			handle(w, r)
 		})
 	}
-	service := snmpEngine{db, key}
+	service := sensorEngine{db, key}
+	for _, pattern := range []string{"PUT /api/devices/{id}/ssh", "PUT /api/devices/{id}/group-ssh",
+		"DELETE /api/devices/{id}/ssh", "DELETE /api/devices/{id}/group-ssh",
+		"POST /api/devices/{id}/ssh/host", "PUT /api/devices/{id}/ssh/host"} {
+		deviceRoute(pattern, service.sshAccess)
+	}
+	deviceRoute("GET /api/devices/{id}/ssh/resources", service.inspectSSH)
 	deviceRoute("PUT /api/devices/{id}/snmp", service.configure)
 	deviceRoute("PUT /api/devices/{id}/group-snmp", service.configure)
 	deviceRoute("DELETE /api/devices/{id}/group-snmp", service.removeAccess)
@@ -179,6 +186,9 @@ func routes(db *sql.DB, web string, key []byte) http.Handler {
 	deviceRoute("DELETE /api/devices/{id}/ping", change(`DELETE FROM ping_sensors WHERE device_id=$1`))
 	deviceRoute("DELETE /api/devices/{id}", change(`WITH removed AS (
   DELETE FROM devices WHERE id=$1 RETURNING group_name
+ ), clearedSSH AS (
+  DELETE FROM ssh_groups g USING removed WHERE g.group_name=removed.group_name
+   AND NOT EXISTS (SELECT 1 FROM devices WHERE group_name=g.group_name AND id<>$1)
  ), cleared AS (
   DELETE FROM snmp_groups g USING removed WHERE g.group_name=removed.group_name
    AND NOT EXISTS (SELECT 1 FROM devices WHERE group_name=g.group_name AND id<>$1)

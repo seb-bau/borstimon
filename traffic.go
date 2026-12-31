@@ -40,9 +40,10 @@ BEGIN
    ADD CONSTRAINT snmp_sensors_device_id_fkey FOREIGN KEY(device_id) REFERENCES devices ON DELETE CASCADE;
  END IF;
  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='snmp_sensors'::regclass
-   AND conname='snmp_resource_kind') THEN
+   AND conname='sensor_kind') THEN
   ALTER TABLE snmp_sensors DROP CONSTRAINT IF EXISTS snmp_sensors_kind_check,
-   ADD CONSTRAINT snmp_resource_kind CHECK(kind IN ('traffic','oid','cpu','ram','disk','uptime'));
+   DROP CONSTRAINT IF EXISTS snmp_resource_kind,
+   ADD CONSTRAINT sensor_kind CHECK(kind IN ('traffic','oid','cpu','ram','disk','uptime','ssh_cpu','ssh_ram','ssh_disk','ssh_service'));
  END IF;
 END $migration$;
 CREATE TABLE IF NOT EXISTS snmp_samples(
@@ -58,7 +59,7 @@ ALTER TABLE snmp_samples
  ADD COLUMN IF NOT EXISTS out_errors double precision,
  ADD COLUMN IF NOT EXISTS in_discards double precision,
  ADD COLUMN IF NOT EXISTS out_discards double precision;
-CREATE INDEX IF NOT EXISTS snmp_expiry ON snmp_samples(measured_at);`
+CREATE INDEX IF NOT EXISTS snmp_expiry ON snmp_samples(measured_at);` + sshSchema
 
 var eventColumns = [...]string{ifTable + "14", ifTable + "20", ifTable + "13", ifTable + "19"}
 
@@ -175,12 +176,12 @@ func (j sensorJob) sample(data values, now time.Time) reading {
 	return r
 }
 
-type snmpEngine struct {
+type sensorEngine struct {
 	db  *sql.DB
 	key []byte
 }
 
-func (s snmpEngine) save(ctx context.Context, j sensorJob, r reading) error {
+func (s sensorEngine) save(ctx context.Context, j sensorJob, r reading) error {
 	var baseline any
 	if r.baseline != nil {
 		raw, err := json.Marshal(r.baseline)
@@ -198,11 +199,11 @@ func (s snmpEngine) save(ctx context.Context, j sensorJob, r reading) error {
 	return err
 }
 
-func (s snmpEngine) pollDevice(ctx context.Context, id int64) error {
+func (s sensorEngine) pollDevice(ctx context.Context, id int64, linux bool) error {
 	rows, err := s.db.QueryContext(ctx, `UPDATE snmp_sensors SET
  busy_until=now()+interval '25 seconds',generation=generation+1,next_run=now()+interval_s*interval '1 second'
- WHERE device_id=$1 AND NOT paused AND next_run<=now() AND busy_until<=now()
- RETURNING id,generation,kind,target,label,speed,baseline`, id)
+ WHERE device_id=$1 AND starts_with(kind,'ssh_')=$2 AND NOT paused AND next_run<=now() AND busy_until<=now()
+ RETURNING id,generation,kind,target,label,speed,baseline`, id, linux)
 	if err != nil {
 		return err
 	}
@@ -223,6 +224,9 @@ func (s snmpEngine) pollDevice(ctx context.Context, id int64) error {
 	}
 	if rows.Err() != nil || len(jobs) == 0 {
 		return rows.Err()
+	}
+	if linux {
+		return s.pollLinux(ctx, id, jobs)
 	}
 	network, cancel := context.WithTimeout(ctx, 12*time.Second)
 	defer cancel()
@@ -273,7 +277,7 @@ func (s snmpEngine) pollDevice(ctx context.Context, id int64) error {
 	return nil
 }
 
-func (s snmpEngine) run(ctx context.Context) {
+func (s sensorEngine) run(ctx context.Context) {
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
 	var wg sync.WaitGroup
@@ -291,7 +295,7 @@ func (s snmpEngine) run(ctx context.Context) {
     (SELECT ctid FROM snmp_samples WHERE measured_at<now()-interval '7 days' LIMIT 10000)`)
 			cleanup = time.Now().Add(time.Hour)
 			if err != nil {
-				log.Printf("SNMP-Aufräumen: %v", err)
+				log.Printf("Messwerte aufräumen: %v", err)
 			} else if n, _ := res.RowsAffected(); n == 10000 {
 				cleanup = time.Now()
 			}
@@ -300,17 +304,18 @@ func (s snmpEngine) run(ctx context.Context) {
 		if free == 0 {
 			continue
 		}
-		rows, err := s.db.QueryContext(ctx, `SELECT device_id FROM snmp_sensors
+		rows, err := s.db.QueryContext(ctx, `SELECT device_id,starts_with(kind,'ssh_') FROM snmp_sensors
    WHERE NOT paused AND next_run<=now() AND busy_until<=now()
-   GROUP BY device_id ORDER BY min(next_run) LIMIT $1`, free)
+   GROUP BY 1,2 ORDER BY min(next_run) LIMIT $1`, free)
 		if err != nil {
-			log.Printf("SNMP-Planung: %v", err)
+			log.Printf("Sensorplanung: %v", err)
 			continue
 		}
 		for rows.Next() {
 			var id int64
-			if err := rows.Scan(&id); err != nil {
-				log.Printf("SNMP-Planung: %v", err)
+			var linux bool
+			if err := rows.Scan(&id, &linux); err != nil {
+				log.Printf("Sensorplanung: %v", err)
 				break
 			}
 			slots <- struct{}{}
@@ -318,13 +323,13 @@ func (s snmpEngine) run(ctx context.Context) {
 			go func() {
 				defer wg.Done()
 				defer func() { <-slots }()
-				if err := s.pollDevice(ctx, id); err != nil && ctx.Err() == nil {
-					log.Printf("SNMP für Gerät %d: %v", id, err)
+				if err := s.pollDevice(ctx, id, linux); err != nil && ctx.Err() == nil {
+					log.Printf("Sensoren für Gerät %d: %v", id, err)
 				}
 			}()
 		}
 		if rows.Err() != nil && ctx.Err() == nil {
-			log.Printf("SNMP-Planung: %v", rows.Err())
+			log.Printf("Sensorplanung: %v", rows.Err())
 		}
 		rows.Close()
 	}

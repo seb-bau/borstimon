@@ -96,7 +96,7 @@ func TestCommunityStorage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	box, err := (snmpEngine{key: key}).cipher()
+	box, err := (sensorEngine{key: key}).cipher()
 	if err != nil {
 		t.Fatal(err)
 	}

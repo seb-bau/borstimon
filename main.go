@@ -59,8 +59,8 @@ func serve() error {
 		defer close(done)
 		engine{db, runPing}.run(ctx)
 	}()
-	snmpDone := make(chan struct{})
-	go func() { defer close(snmpDone); snmpEngine{db, key}.run(ctx) }()
+	sensorsDone := make(chan struct{})
+	go func() { defer close(sensorsDone); sensorEngine{db, key}.run(ctx) }()
 	failed := make(chan error, 1)
 	go func() {
 		log.Printf("BorstiMon läuft auf http://%s", server.Addr)
@@ -75,7 +75,7 @@ func serve() error {
 		err = server.Shutdown(shutdown)
 	}
 	<-done
-	<-snmpDone
+	<-sensorsDone
 	if errors.Is(err, http.ErrServerClosed) {
 		return nil
 	}

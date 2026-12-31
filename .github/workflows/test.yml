@@ -17,7 +17,7 @@ jobs:
       - name: Systempakete und lokalen SNMP-Testdienst bereitstellen
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends postgresql iputils-ping snmpd
+          sudo apt-get install -y --no-install-recommends postgresql iputils-ping snmpd openssh-server
           cat /etc/os-release
           psql --version
       - name: Anwendung bauen
@@ -28,6 +28,7 @@ jobs:
           go build -o borstimon .
           node --check prototype/live.js
           node --check prototype/snmp.js
+          node --check prototype/ssh.js
           node --test tests/model.test.cjs
       - name: PostgreSQL und lokalen Ping testen
         run: |
@@ -53,6 +54,8 @@ jobs:
           curl -fsS "$api"
           sudo journalctl -u borstimon --no-pager
           exit 1
+      - name: Linux-Sensoren mit OpenSSH und systemd prüfen
+        run: sh tests/ssh.sh
       - name: SNMPv2c mit Net-SNMP auf Loopback prüfen
         run: |
           printf 'agentaddress udp:127.0.0.1:1161\nrocommunity borstimon-ci 127.0.0.1\n' > "$RUNNER_TEMP/snmpd.conf"

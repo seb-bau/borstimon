@@ -17,7 +17,7 @@ function state(item) {
   if (item.paused) return 'paused'
   if (!item.at) return 'pending'
   if (item.stale) return 'stale'
-  if (item.problem || item.status === 2) return 'failed'
+  if (item.problem || item.status === 2 || (item.kind === 'ssh_service' && item.status !== 1)) return 'failed'
   if (item.kind && item.incoming == null) return 'pending'
   return item.loss ? 'warn' : 'ok'
 }
@@ -78,7 +78,7 @@ function renderTree() {
     settings.setAttribute('aria-label', settings.title)
     settings.setAttribute('data-configured', Boolean(items[0].groupPort))
     settings.onclick = () => groupCredentials(group)
-    bar.append(heading, settings)
+    bar.append(heading, settings, sshGroupButton(group,items[0].sshGroupPort))
     tree.append(bar)
     if (!open) continue
     for (const item of items) {
@@ -165,14 +165,14 @@ function render(device, data) {
   configure.onclick = () => sensorPicker(device)
   renderSensors(device, item)
   if (!item) {
-    get('detail').innerHTML = '<div class="empty"><h2>Noch keine Sensoren</h2>Füge einen Ping- oder SNMP-Sensor hinzu.</div><div class="actions"><button id="removeDevice">Gerät löschen</button></div>'
+    get('detail').innerHTML = '<div class="empty"><h2>Noch keine Sensoren</h2>Wähle Ping, SNMP oder SSH aus.</div><div class="actions"><button id="removeDevice">Gerät löschen</button></div>'
     get('removeDevice').onclick = () => {
       if (confirm('Gerät löschen?')) action('/' + device.id, 'DELETE')
     }
     return
   }
   if (item.kind) {
-    renderSNMP(device, item, data)
+    renderSensor(device, item, data)
     return
   }
   const status = state(item)
@@ -282,14 +282,14 @@ function addDevice() {
     <button value="add" class="primary">Speichern und Sensor hinzufügen</button></div>`,
     (fields, next) => {
       const body = Object.fromEntries(fields)
-      action('', 'POST', body, ({ id, port }) => {
+      action('', 'POST', body, ({ id, port, sshPort }) => {
         get('search').value = ''
         collapsed.delete(body.group.trim())
         selected = id
         location.hash = String(id)
         document.body.classList.remove('menu')
         activeSensor = null
-        const device = { ...body, id, group: body.group.trim(), port, groupPort: port, sensors: [] }
+        const device = { ...body, id, group: body.group.trim(), port, groupPort: port, sshPort, sshGroupPort:sshPort, sensors: [] }
         if (!devices.some(item => item.id === id)) devices.push(device)
         if (next === 'add') sensorPicker(device)
       })
@@ -297,8 +297,9 @@ function addDevice() {
   for (const group of new Set(devices.map(item => item.group))) get('groups').append(new Option(group))
   const input = modal.querySelector('[name=group]')
   input.oninput = () => {
-    get('groupInfo').textContent = devices.some(item => item.group === input.value.trim() && item.groupPort)
-      ? 'Das Gerät übernimmt den SNMP-Zugang dieser Gruppe.' : ''
+    const member = devices.find(item => item.group === input.value.trim())
+    const protocols = [member?.groupPort && 'SNMP',member?.sshGroupPort && 'SSH'].filter(Boolean)
+    get('groupInfo').textContent = protocols.length ? 'Von der Gruppe übernommen · ' + protocols.join(' und ') : ''
   }
   input.oninput()
 }
