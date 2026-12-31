@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>BorstiMon · Geräte</title>
+  <link rel="stylesheet" href="style.css">
+  <script defer src="model.js"></script>
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <aside id="sidebar">
+    <div class="brand">
+      <svg viewBox="0 0 42 42" width="40" height="40" aria-hidden="true">
+        <path fill="#ffa8b9" d="M5 18Q1 8 4 5Q8 4 15 9Q22 6 27 9Q36 3 39 6Q41 10 37 19C43 44 0 44 5 18"/>
+        <g fill="#13243a"><circle cx="13" cy="18" r="2"/><circle cx="29" cy="18" r="2"/></g>
+        <rect x="11" y="21" width="20" height="12" rx="6" fill="#ee698f"/>
+        <path stroke="#522643" stroke-width="3" stroke-linecap="round" d="M17 26v2m8-2v2"/>
+      </svg>
+      BorstiMon
+      <button id="closeMenu" class="mobile" aria-label="Gerätebaum schließen">×</button>
+    </div>
+    <button id="addDevice">＋ Gerät hinzufügen</button>
+    <input id="search" type="search" aria-label="Geräte suchen" placeholder="Name oder IP suchen">
+    <nav id="tree" aria-label="Gerätebaum"></nav>
+    <footer>
+      <strong>Demo mit Beispieldaten</strong>
+      <p>Alle Änderungen gelten bis zum Neuladen. Es werden keine Geräte abgefragt.</p>
+      <button id="reset">Demo zurücksetzen</button>
+    </footer>
+  </aside>
+  <main>
+    <header>
+      <button class="mobile" id="openMenu" aria-controls="sidebar" aria-label="Gerätebaum öffnen">☰ Geräte</button>
+      <span id="path"></span>
+      <span class="demo">Beispieldaten</span>
+    </header>
+    <div id="device"></div>
+    <section id="detail" aria-label="Sensorverlauf"></section>
+    <section id="list" aria-label="Sensoren"></section>
+  </main>
+  <dialog id="modal" aria-labelledby="modalTitle"></dialog>
+</body>
+</html>
