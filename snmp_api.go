@@ -60,11 +60,14 @@ func (s snmpEngine) cipher() (cipher.AEAD, error) {
 }
 
 func (s snmpEngine) client(ctx context.Context, id int64) (*snmp.GoSNMP, error) {
-	var address string
+	var address, scope string
 	var port uint16
 	var secret []byte
-	err := s.db.QueryRowContext(ctx, `SELECT d.address,c.port,c.secret FROM devices d
- JOIN snmp_devices c ON c.device_id=d.id WHERE d.id=$1`, id).Scan(&address, &port, &secret)
+	err := s.db.QueryRowContext(ctx, `SELECT d.address,coalesce(c.port,g.port),coalesce(c.secret,g.secret),
+ CASE WHEN c.device_id IS NULL THEN 'group:'||d.group_name ELSE d.id::text END
+ FROM devices d LEFT JOIN snmp_devices c ON c.device_id=d.id
+ LEFT JOIN snmp_groups g ON g.group_name=d.group_name
+ WHERE d.id=$1 AND (c.port IS NOT NULL OR g.port IS NOT NULL)`, id).Scan(&address, &port, &secret, &scope)
 	if err != nil {
 		return nil, err
 	}
@@ -72,7 +75,7 @@ func (s snmpEngine) client(ctx context.Context, id int64) (*snmp.GoSNMP, error) 
 	if err != nil {
 		return nil, err
 	}
-	community, err := box.Open(nil, nil, secret, []byte(strconv.FormatInt(id, 10)))
+	community, err := box.Open(nil, nil, secret, []byte(scope))
 	if err != nil {
 		return nil, err
 	}
@@ -97,8 +100,8 @@ func (s snmpEngine) configure(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
-	var address string
-	if err := s.db.QueryRowContext(r.Context(), "SELECT address FROM devices WHERE id=$1", id).Scan(&address); err != nil {
+	var address, group string
+	if err := s.db.QueryRowContext(r.Context(), "SELECT address,group_name FROM devices WHERE id=$1", id).Scan(&address, &group); err != nil {
 		fail(w, err)
 		return
 	}
@@ -116,12 +119,57 @@ func (s snmpEngine) configure(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "SNMP-Schlüssel fehlt.", 500)
 		return
 	}
-	secret := box.Seal(nil, nil, []byte(body.Community), []byte(strconv.FormatInt(id, 10)))
-	_, err = s.db.ExecContext(r.Context(), `WITH updated AS (
+	scope := strconv.FormatInt(id, 10)
+	grouped := strings.HasSuffix(r.URL.Path, "/group-snmp")
+	if grouped {
+		scope = "group:" + group
+	}
+	secret := box.Seal(nil, nil, []byte(body.Community), []byte(scope))
+	if grouped {
+		_, err = s.db.ExecContext(r.Context(), `WITH updated AS (
+   INSERT INTO snmp_groups(group_name,port,secret) VALUES($1,$2,$3)
+   ON CONFLICT(group_name) DO UPDATE SET port=excluded.port,secret=excluded.secret RETURNING group_name)
+   UPDATE snmp_sensors s SET baseline=NULL,generation=generation+1,next_run=now(),busy_until='-infinity'
+   FROM devices d JOIN updated u USING(group_name) LEFT JOIN snmp_devices c ON c.device_id=d.id
+   WHERE s.device_id=d.id AND c.device_id IS NULL`, group, body.Port, secret)
+	} else {
+		_, err = s.db.ExecContext(r.Context(), `WITH updated AS (
  INSERT INTO snmp_devices(device_id,port,secret) VALUES($1,$2,$3)
  ON CONFLICT(device_id) DO UPDATE SET port=excluded.port,secret=excluded.secret RETURNING device_id)
  UPDATE snmp_sensors SET baseline=NULL,generation=generation+1,next_run=now(),busy_until='-infinity'
  WHERE device_id IN (SELECT device_id FROM updated)`, id, body.Port, secret)
+	}
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	w.WriteHeader(204)
+}
+
+func (s snmpEngine) removeAccess(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	ctx := r.Context()
+	var err error
+	if strings.HasSuffix(r.URL.Path, "/group-snmp") {
+		var name string
+		err = s.db.QueryRowContext(ctx, `DELETE FROM snmp_groups g
+   WHERE g.group_name=(SELECT group_name FROM devices WHERE id=$1)
+   AND NOT EXISTS (SELECT 1 FROM devices d JOIN snmp_sensors s ON s.device_id=d.id
+    LEFT JOIN snmp_devices c ON d.id=c.device_id WHERE d.group_name=g.group_name AND c.device_id IS NULL)
+   RETURNING group_name`, id).Scan(&name)
+	} else {
+		var removed int64
+		err = s.db.QueryRowContext(ctx, `WITH removed AS (
+   DELETE FROM snmp_devices c WHERE c.device_id=$1 AND
+   (EXISTS (SELECT 1 FROM devices d JOIN snmp_groups g USING(group_name) WHERE d.id=$1)
+   OR NOT EXISTS (SELECT 1 FROM snmp_sensors WHERE device_id=$1)) RETURNING device_id
+  ), reset AS (UPDATE snmp_sensors SET baseline=NULL,generation=generation+1,next_run=now(),busy_until='-infinity'
+   WHERE device_id IN (SELECT device_id FROM removed)) SELECT device_id FROM removed`, id).Scan(&removed)
+	}
+	if errors.Is(err, sql.ErrNoRows) {
+		http.Error(w, "Zugang fehlt oder wird noch von Sensoren benötigt.", 409)
+		return
+	}
 	if err != nil {
 		fail(w, err)
 		return
@@ -137,6 +185,15 @@ func (s snmpEngine) inspect(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer client.Close()
+	if strings.HasSuffix(r.URL.Path, "/resources") {
+		choices, err := resourceChoices(client, r.URL.Query().Get("kind"))
+		if err != nil {
+			http.Error(w, err.Error(), 422)
+			return
+		}
+		reply(w, choices)
+		return
+	}
 	if strings.HasSuffix(r.URL.Path, "/ports") {
 		ports, err := discover(client)
 		if err != nil {
@@ -184,6 +241,15 @@ func (s snmpEngine) add(w http.ResponseWriter, r *http.Request) {
 	defer client.Close()
 	available := map[string]portInfo{}
 	switch body.Kind {
+	case "cpu", "ram", "disk", "uptime":
+		choices, err := resourceChoices(client, body.Kind)
+		if err != nil {
+			http.Error(w, err.Error(), 422)
+			return
+		}
+		for _, choice := range choices {
+			available[choice.Target] = portInfo{Name: choice.Name}
+		}
 	case "traffic":
 		ports, err := discover(client)
 		if err != nil {
@@ -250,10 +316,11 @@ func (s snmpEngine) add(w http.ResponseWriter, r *http.Request) {
 }
 
 const snmpInventory = `
- 'port',c.port,'sensors',COALESCE((
+ 'port',COALESCE(c.port,g.port),'groupPort',g.port,'ownAccess',c.device_id IS NOT NULL,'sensors',COALESCE((
  SELECT json_agg(json_build_object(
  'id',t.id,'kind',t.kind,'label',t.label,'target',t.target,'speed',t.speed,
  'interval',t.interval_s,'paused',t.paused,'busy',t.busy_until>now(),
+ 'capacity',m.capacity_bytes,'used',m.used_bytes,'processors',m.processors,
  'at',m.measured_at,'incoming',m.incoming,'outgoing',m.outgoing,'problem',m.problem,'status',m.status,
  'inErrors',m.in_errors,'outErrors',m.out_errors,'inDiscards',m.in_discards,'outDiscards',m.out_discards,
  'stale',m.measured_at<now()-(t.interval_s*2+10)*interval '1 second'

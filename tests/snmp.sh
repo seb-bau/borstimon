@@ -28,3 +28,4 @@ sudo systemctl restart borstimon
 curl --retry 5 --retry-connrefused -fsS "$device/snmp/ports" | jq -e 'any(.[]; .Name=="lo")'
 curl -fsS "$api" | jq -e --argjson id "$id" '.[] | select(.id==$id) | any(.sensors[]; .kind=="traffic" and .paused)'
 curl -fsS --json '{}' -X DELETE "$api/$id"
+sh tests/resources.sh
