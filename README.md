@@ -2,11 +2,11 @@
 
 # BorstiMon
 
-BorstiMon überwacht Geräte per Ping und SNMPv2c. Wähle am Gerät CPU, RAM, Festplatten, Betriebszeit, Schnittstellen oder einzelne numerische Messwerte aus. Die deutsche Oberfläche erstellt für jeden Sensor einen Graphen und speichert die Historie in PostgreSQL.
+BorstiMon überwacht Geräte per Ping, SNMPv2c und SSH. Wähle am Gerät systemd-Dienste, CPU, RAM, Festplatten, Betriebszeit, Schnittstellen oder einzelne numerische Messwerte aus. Die deutsche Oberfläche erstellt für jeden Sensor einen Graphen und speichert die Historie in PostgreSQL.
 
 ## Auf Ubuntu Server 24.04 oder 26.04 LTS installieren
 
-Der Build benötigt Go ab 1.24. Auf Ubuntu 26.04 reicht das reguläre Go-Paket. Bei einem älteren Go ab 1.21 lädt `GOTOOLCHAIN=auto` die benötigte Toolchain über den Go-Modulproxy nach. Auf dem Zielgerät genügt ein vorhandener SNMPv2c-Dienst mit Lesezugriff.
+Der Build benötigt Go ab 1.26 für die SSH-Bibliothek. Bei einem älteren Go ab 1.21 lädt `GOTOOLCHAIN=auto` die benötigte Toolchain über den Go-Modulproxy nach. Auf dem Zielgerät brauchst du je nach Sensor einen vorhandenen SNMPv2c-Dienst mit Lesezugriff oder einen SSH-Zugang.
 
 Die folgenden Befehle setzen eine lokale PostgreSQL-Standardinstallation mit Peer-Anmeldung und ein ausgechecktes Repository voraus. Führe sie im Projektverzeichnis aus. Für den Build muss der Go-Modulproxy erreichbar sein.
 
@@ -37,6 +37,26 @@ Der Sensor sendet pro Messung drei Pakete über das lokale Programm `ping`. Du k
 
 PostgreSQL hält die Rohdaten sieben Tage vor. Für die Graphen bildet die API Mittelwerte über 5 Sekunden, 5 Minuten oder 30 Minuten, je nach gewähltem Zeitraum. Pausieren erhält die Historie. Löschen entfernt die zugehörigen Messwerte.
 
+## Linux über SSH überwachen
+
+1. Wähle im Gerätebaum **SSH** neben dem Gruppennamen oder **SSH einrichten** an einem Gerät.
+2. Trage Benutzername und TCP-Port ein. Wähle einen privaten SSH-Schlüssel mit optionaler Passphrase oder ein Passwort. Der öffentliche Schlüssel muss bei Schlüsselanmeldung auf den Zielgeräten hinterlegt sein.
+3. Wähle bei einer Gruppe ein Testgerät. Vergleiche den angezeigten SHA256-Fingerabdruck über einen unabhängigen, vertrauenswürdigen Weg mit dem Hostschlüssel des Zielgeräts. Bestätige nur eine Übereinstimmung. Die Anmeldung erfolgt erst nach dieser Prüfung.
+4. Öffne am Gerät **Sensor hinzufügen → SSH · Linux**. Wähle den Sensortyp, markiere die gewünschten Dienste oder Dateisysteme und bestätige das Intervall.
+
+**SSH · Geerbt** bedeutet, dass Benutzername, Port und Anmeldung von der Gruppe kommen. Neue Geräte übernehmen diese Einstellungen automatisch. Der Hostschlüssel wird je Gerät und Port bestätigt. Bei Änderungen des Schlüssels pausiert die Anmeldung bis zur erneuten Prüfung unter **SSH → Hostschlüssel prüfen**. Bei einem neuen Gruppenport kann eine erneute Bestätigung an weiteren Geräten nötig sein.
+
+**SSH · Eigener Zugang** hat Vorrang. Mit **Von Gruppe erben** prüft BorstiMon zuerst den Gruppenzugang und entfernt dann die Ausnahme. Die Messhistorie bleibt erhalten. SSH und SNMP lassen sich unabhängig konfigurieren und auf demselben Gerät kombinieren.
+
+| Sensor | Messung |
+| --- | --- |
+| systemd-Dienste | Suche nach der gewünschten `.service`-Unit. BorstiMon liest geladene Dienste und installierte Unit-Dateien über `systemctl`. Aktiv und neu ladend zählen als 100 %, alle anderen bekannten Zustände als 0 %. Der Graph zeigt den Anteil aktiver Messungen im Zeitabschnitt. Bei Abfragefehlern entsteht eine Lücke. |
+| CPU | Gesamtauslastung über zwei Messungen aus `/proc/stat` mit einer Sekunde Abstand. Leerlauf und E/A-Wartezeit zählen als unbeschäftigt. |
+| Arbeitsspeicher | Belegung aus `MemTotal` abzüglich `MemAvailable` in `/proc/meminfo`. |
+| Festplatten | Pro ausgewähltem Einhängepunkt ein Sensor. GNU `df` liefert Größe und Belegung in Byte. Die Anzeige berechnet den freien Anteil aus Gesamtgröße minus Belegung, einschließlich reservierter Blöcke. `tmpfs` und `devtmpfs` sind ausgenommen. |
+
+Verwende einen eigenen, unprivilegierten Monitoring-Benutzer mit Zugriff auf die benötigten Lesebefehle. BorstiMon führt nur fest vorgegebene Befehle ohne `sudo` aus. Für CPU und RAM werden `head`, `sleep` und `cat` benötigt. Der SSH-Server muss die Ausführung dieser Befehle erlauben. Für systemd-Dienste muss der systemweite Dienstmanager erreichbar sein.
+
 ## SNMP-Zugang der Gruppe verwenden
 
 1. Lege ein Gerät an und trage einen Gruppennamen ein. Bei weiteren Geräten kannst du die Gruppe aus der Liste wählen.
@@ -59,7 +79,9 @@ Wähle am Gerät **Sensor hinzufügen** und den gewünschten Typ. BorstiMon ermi
 | Festplatten | Je ein Sensor pro gewähltem Eintrag für Festplatten, Wechselmedien oder Netzlaufwerke in `hrStorageTable`. Die Belegung wird aus den gemeldeten Zuordnungseinheiten berechnet. Ändert sich die Zuordnung am Index, meldet der Sensor einen Fehler. |
 | Betriebszeit | `hrSystemUptime.0` liefert die Systemlaufzeit. Wenn nur `sysUpTime.0` verfügbar ist, heißt der Sensor **SNMP-Laufzeit** und zeigt die Laufzeit des SNMP-Dienstes. Der 32-Bit-Zähler kann nach rund 497 Tagen überlaufen. |
 
-Nach einem Neustart von Net-SNMP kann die erste CPU-Messung etwa eine Minute dauern. Mit **Erneut abfragen** kannst du die Erkennung wiederholen.\n\nDie Standardwerte stammen aus der HOST-RESOURCES-MIB, die Ersatzwerte für CPU und RAM aus der UCD-SNMP-MIB. Die benötigten Zweige müssen am Ziel lesbar sein. Bei Geräten mit herstellerspezifischen Messwerten kannst du eine numerische OID über den SNMP-Browser auswählen.
+Nach einem Neustart von Net-SNMP kann die erste CPU-Messung etwa eine Minute dauern. Mit **Erneut abfragen** kannst du die Erkennung wiederholen.
+
+Die Standardwerte stammen aus der HOST-RESOURCES-MIB, die Ersatzwerte für CPU und RAM aus der UCD-SNMP-MIB. Die benötigten Zweige müssen am Ziel lesbar sein. Bei Geräten mit herstellerspezifischen Messwerten kannst du eine numerische OID über den SNMP-Browser auswählen.
 
 ## Schnittstellen überwachen
 
@@ -82,7 +104,7 @@ Die erste Abfrage liefert den Zählerstand. Die zweite folgt nach etwa drei Seku
 
 SNMPv2c überträgt die Community unverschlüsselt. Verwende für jede Gruppe oder jedes Gerät einen Lesezugang im geschützten Verwaltungsnetz und beschränke ihn am Ziel auf die IP-Adresse von BorstiMon und die benötigten OIDs. BorstiMon verwendet nur Leseoperationen. Beschränke den API-Zugriff auf vertrauenswürdige Administratoren. Wer Geräte anlegen kann, kann die Gruppe wählen und damit SNMP-Anfragen mit ihrer Community an ein neues Ziel auslösen.
 
-Bei systemd liegt der Schlüssel für die verschlüsselten Communities unter `/var/lib/borstimon/snmp.key`. Sichere ihn getrennt von der Datenbank. Beim Wiederherstellen müssen diese Datei und die Datenbank zusammenpassen. Ohne den Schlüssel musst du die Communities erneut eingeben. Im Entwicklungsbetrieb verwendet BorstiMon `.borstimon/snmp.key` im Arbeitsverzeichnis, sofern `STATE_DIRECTORY` nicht gesetzt ist.
+Bei systemd liegt der Schlüssel für die verschlüsselten Communities und SSH-Anmeldedaten unter `/var/lib/borstimon/snmp.key`. Sichere ihn getrennt von der Datenbank. Beim Wiederherstellen müssen diese Datei und die Datenbank zusammenpassen. Ohne den Schlüssel musst du die Zugangsdaten erneut eingeben. Beschränke den lokalen API-Zugriff auf vertrauenswürdige Personen. Wer ihn hat, kann auch Hostschlüssel für neue Gruppengeräte bestätigen und damit Anmeldungen am gewählten Ziel auslösen. Im Entwicklungsbetrieb verwendet BorstiMon `.borstimon/snmp.key` im Arbeitsverzeichnis, sofern `STATE_DIRECTORY` nicht gesetzt ist.
 
 ## Betrieb und Diagnose
 
@@ -117,7 +139,7 @@ Der letzte Aufruf benötigt eine eigene Testdatenbank mit Rechten zum Erstellen 
 
 ### Separate Oberflächendemo
 
-Die lokale Datei [prototype/index.html](prototype/index.html) enthält weiterhin den Entwurf mit simulierten Geräten und Sensoren. SSH, HTTPS und Skripte sind weiterhin Vorschauen. Der laufende Dienst verwendet die oben beschriebenen Ping- und SNMP-Sensoren und liefert keine Demo-Daten aus.
+Die lokale Datei [prototype/index.html](prototype/index.html) enthält weiterhin den Entwurf mit simulierten Geräten und Sensoren. HTTPS und Skripte sind weiterhin Vorschauen. Der laufende Dienst verwendet die oben beschriebenen Ping-, SSH- und SNMP-Sensoren und liefert keine Demo-Daten aus.
 
 ## Lizenz
 

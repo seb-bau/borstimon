@@ -1,7 +1,10 @@
 module github.com/seb-bau/borstimon
 
-go 1.24.0
+go 1.26.0
 
-require github.com/lib/pq v1.12.3
-
-require github.com/gosnmp/gosnmp v1.47.0
+require (
+	github.com/gosnmp/gosnmp v1.47.0
+	github.com/lib/pq v1.12.3
+	golang.org/x/crypto v0.62.0
+	golang.org/x/sys v0.51.0
+)

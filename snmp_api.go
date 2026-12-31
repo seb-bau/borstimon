@@ -51,7 +51,7 @@ func loadKey(dir string) ([]byte, error) {
 	return key, nil
 }
 
-func (s snmpEngine) cipher() (cipher.AEAD, error) {
+func (s sensorEngine) cipher() (cipher.AEAD, error) {
 	block, err := aes.NewCipher(s.key)
 	if err != nil {
 		return nil, err
@@ -59,7 +59,7 @@ func (s snmpEngine) cipher() (cipher.AEAD, error) {
 	return cipher.NewGCMWithRandomNonce(block)
 }
 
-func (s snmpEngine) client(ctx context.Context, id int64) (*snmp.GoSNMP, error) {
+func (s sensorEngine) client(ctx context.Context, id int64) (*snmp.GoSNMP, error) {
 	var address, scope string
 	var port uint16
 	var secret []byte
@@ -87,7 +87,7 @@ func reply(w http.ResponseWriter, data any) {
 	json.NewEncoder(w).Encode(data)
 }
 
-func (s snmpEngine) configure(w http.ResponseWriter, r *http.Request) {
+func (s sensorEngine) configure(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Community string
 		Port      uint16
@@ -131,13 +131,13 @@ func (s snmpEngine) configure(w http.ResponseWriter, r *http.Request) {
    ON CONFLICT(group_name) DO UPDATE SET port=excluded.port,secret=excluded.secret RETURNING group_name)
    UPDATE snmp_sensors s SET baseline=NULL,generation=generation+1,next_run=now(),busy_until='-infinity'
    FROM devices d JOIN updated u USING(group_name) LEFT JOIN snmp_devices c ON c.device_id=d.id
-   WHERE s.device_id=d.id AND c.device_id IS NULL`, group, body.Port, secret)
+   WHERE s.device_id=d.id AND c.device_id IS NULL AND NOT starts_with(s.kind,'ssh_')`, group, body.Port, secret)
 	} else {
 		_, err = s.db.ExecContext(r.Context(), `WITH updated AS (
  INSERT INTO snmp_devices(device_id,port,secret) VALUES($1,$2,$3)
  ON CONFLICT(device_id) DO UPDATE SET port=excluded.port,secret=excluded.secret RETURNING device_id)
  UPDATE snmp_sensors SET baseline=NULL,generation=generation+1,next_run=now(),busy_until='-infinity'
- WHERE device_id IN (SELECT device_id FROM updated)`, id, body.Port, secret)
+ WHERE NOT starts_with(kind,'ssh_') AND device_id IN (SELECT device_id FROM updated)`, id, body.Port, secret)
 	}
 	if err != nil {
 		fail(w, err)
@@ -146,7 +146,7 @@ func (s snmpEngine) configure(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(204)
 }
 
-func (s snmpEngine) removeAccess(w http.ResponseWriter, r *http.Request) {
+func (s sensorEngine) removeAccess(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	ctx := r.Context()
 	var err error
@@ -155,16 +155,16 @@ func (s snmpEngine) removeAccess(w http.ResponseWriter, r *http.Request) {
 		err = s.db.QueryRowContext(ctx, `DELETE FROM snmp_groups g
    WHERE g.group_name=(SELECT group_name FROM devices WHERE id=$1)
    AND NOT EXISTS (SELECT 1 FROM devices d JOIN snmp_sensors s ON s.device_id=d.id
-    LEFT JOIN snmp_devices c ON d.id=c.device_id WHERE d.group_name=g.group_name AND c.device_id IS NULL)
+    LEFT JOIN snmp_devices c ON d.id=c.device_id WHERE d.group_name=g.group_name AND c.device_id IS NULL AND NOT starts_with(s.kind,'ssh_'))
    RETURNING group_name`, id).Scan(&name)
 	} else {
 		var removed int64
 		err = s.db.QueryRowContext(ctx, `WITH removed AS (
    DELETE FROM snmp_devices c WHERE c.device_id=$1 AND
    (EXISTS (SELECT 1 FROM devices d JOIN snmp_groups g USING(group_name) WHERE d.id=$1)
-   OR NOT EXISTS (SELECT 1 FROM snmp_sensors WHERE device_id=$1)) RETURNING device_id
+   OR NOT EXISTS (SELECT 1 FROM snmp_sensors WHERE device_id=$1 AND NOT starts_with(kind,'ssh_'))) RETURNING device_id
   ), reset AS (UPDATE snmp_sensors SET baseline=NULL,generation=generation+1,next_run=now(),busy_until='-infinity'
-   WHERE device_id IN (SELECT device_id FROM removed)) SELECT device_id FROM removed`, id).Scan(&removed)
+   WHERE NOT starts_with(kind,'ssh_') AND device_id IN (SELECT device_id FROM removed)) SELECT device_id FROM removed`, id).Scan(&removed)
 	}
 	if errors.Is(err, sql.ErrNoRows) {
 		http.Error(w, "Zugang fehlt oder wird noch von Sensoren benötigt.", 409)
@@ -177,7 +177,7 @@ func (s snmpEngine) removeAccess(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(204)
 }
 
-func (s snmpEngine) inspect(w http.ResponseWriter, r *http.Request) {
+func (s sensorEngine) inspect(w http.ResponseWriter, r *http.Request) {
 	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	client, err := s.client(r.Context(), id)
 	if err != nil {
@@ -222,7 +222,7 @@ type selection struct {
 
 func validInterval(value int) bool { return value == 30 || value == 60 || value == 300 }
 
-func (s snmpEngine) add(w http.ResponseWriter, r *http.Request) {
+func (s sensorEngine) add(w http.ResponseWriter, r *http.Request) {
 	var body selection
 	if !decode(w, r, &body) {
 		return
@@ -233,51 +233,62 @@ func (s snmpEngine) add(w http.ResponseWriter, r *http.Request) {
 	}
 	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	ctx := r.Context()
-	client, err := s.client(ctx, id)
-	if err != nil {
-		http.Error(w, "SNMP-Zugang prüfen.", 400)
-		return
-	}
-	defer client.Close()
 	available := map[string]portInfo{}
-	switch body.Kind {
-	case "cpu", "ram", "disk", "uptime":
-		choices, err := resourceChoices(client, body.Kind)
+	if strings.HasPrefix(body.Kind, "ssh_") {
+		metrics, err := s.linuxMetrics(ctx, id, body.Kind)
 		if err != nil {
 			http.Error(w, err.Error(), 422)
 			return
 		}
-		for _, choice := range choices {
-			available[choice.Target] = portInfo{Name: choice.Name}
+		for _, metric := range metrics {
+			available[metric.Target] = portInfo{Name: metric.Name}
 		}
-	case "traffic":
-		ports, err := discover(client)
+	} else {
+		client, err := s.client(ctx, id)
 		if err != nil {
-			http.Error(w, err.Error(), 502)
+			http.Error(w, "SNMP-Zugang prüfen.", 400)
 			return
 		}
-		for _, port := range ports {
-			available[port.Index] = port
-		}
-	case "oid":
-		if len(body.Targets) != 1 || oidParts(body.Targets[0]) == nil {
-			http.Error(w, "Ungültige OID.", 400)
+		defer client.Close()
+		switch body.Kind {
+		case "cpu", "ram", "disk", "uptime":
+			choices, err := resourceChoices(client, body.Kind)
+			if err != nil {
+				http.Error(w, err.Error(), 422)
+				return
+			}
+			for _, choice := range choices {
+				available[choice.Target] = portInfo{Name: choice.Name}
+			}
+		case "traffic":
+			ports, err := discover(client)
+			if err != nil {
+				http.Error(w, err.Error(), 502)
+				return
+			}
+			for _, port := range ports {
+				available[port.Index] = port
+			}
+		case "oid":
+			if len(body.Targets) != 1 || oidParts(body.Targets[0]) == nil {
+				http.Error(w, "Ungültige OID.", 400)
+				return
+			}
+			target := body.Targets[0]
+			data, err := readValues(client, body.Targets)
+			if err != nil || !numeric(data[target]) {
+				http.Error(w, "Die OID liefert keinen Zahlenwert.", 400)
+				return
+			}
+			label := strings.TrimSpace(body.Label)
+			if label == "" {
+				label = target
+			}
+			available[target] = portInfo{Name: label}
+		default:
+			http.Error(w, "Unbekannter Sensortyp.", 400)
 			return
 		}
-		target := body.Targets[0]
-		data, err := readValues(client, body.Targets)
-		if err != nil || !numeric(data[target]) {
-			http.Error(w, "Die OID liefert keinen Zahlenwert.", 400)
-			return
-		}
-		label := strings.TrimSpace(body.Label)
-		if label == "" {
-			label = target
-		}
-		available[target] = portInfo{Name: label}
-	default:
-		http.Error(w, "Unbekannter Sensortyp.", 400)
-		return
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -337,7 +348,7 @@ const snmpHistory = `
  FROM snmp_samples WHERE sensor_id=$4 AND sensor_id IN (SELECT id FROM snmp_sensors WHERE device_id=$1)
  AND measured_at>=now()-$2::integer*interval '1 hour' GROUP BY bucket) buckets`
 
-func (s snmpEngine) update(w http.ResponseWriter, r *http.Request) {
+func (s sensorEngine) update(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Interval int
 		Paused   bool

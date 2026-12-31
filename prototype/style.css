@@ -9,7 +9,7 @@ body {
   --muted: #566a82;
   --accent: #006f66;
 }
-button, input, select {
+button, input, select, textarea {
   font: inherit;
   color: inherit;
   padding: 10px 14px;
@@ -21,7 +21,7 @@ button { cursor: pointer; font-weight: 550 }
 button:hover { background: #edf3fa }
 button:disabled { opacity: .5; cursor: default }
 :focus-visible { outline: 3px solid #3c96fa; outline-offset: -2px }
-input, select { width: 100% }
+input, select, textarea { width: 100% }
 h1, h2, h3, p { margin: 0 }
 h1 { font-size: 27px; letter-spacing: -.8px }
 h2 { font-size: 18px; letter-spacing: -.35px }
@@ -184,7 +184,15 @@ label input, label select { font-weight: 400 }
 .tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px }
 .tools input { flex: 1 1 160px }
 .picker { display: grid; gap: 8px }
-.picker button { text-align: left; padding: 16px }
+.picker button { text-align: left; padding: 12px; width: 100% }
+.protocols, .loginFields { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 16px }
+.protocols button { margin-bottom: 6px }
+.protocols h3 { font-size: 15px; margin: 12px 0 }
+.loginFields { grid-template-columns: 2fr 1fr }
+textarea { resize: vertical; font: 12px monospace }
+@media (max-width: 550px) {
+  .protocols { grid-template-columns: 1fr; gap: 4px }
+}
 dialog.wide { width: min(94vw, 790px) }
 .results { max-height: 44vh; overflow: auto; margin: 14px 0 }
 .port, .oid { display: grid; grid-template-columns: 2fr 2fr 105px; align-items: center; gap: 12px; padding: 12px 4px; border-bottom: 1px solid var(--line); font-size: 13px }

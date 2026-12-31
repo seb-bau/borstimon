@@ -48,11 +48,13 @@ function duration(value) {
 }
 
 function resourceStats(item) {
+  const kind = item.kind.replace(/^ssh_/,'')
   const stat = (title, value) => `<div><span>${title}</span><strong>${value}</strong></div>`
-  if (item.kind === 'uptime') return stat('Betriebszeit',duration(item.incoming))
-  if (item.kind === 'cpu') return stat('CPU-Auslastung',format(item.incoming,'%')) +
+  if (kind === 'service') return stat('Dienststatus',serviceStates[item.status] || '—') + stat('Verlauf','Anteil aktiv in %')
+  if (kind === 'uptime') return stat('Betriebszeit',duration(item.incoming))
+  if (kind === 'cpu') return stat('CPU-Auslastung',format(item.incoming,'%')) +
     (item.processors ? stat('Logische Prozessoren',item.processors) : '')
-  if (item.kind === 'disk' || item.kind === 'ram') {
+  if (kind === 'disk' || kind === 'ram') {
     const free = item.capacity == null || item.used == null ? null : item.capacity - item.used
     return stat('Belegung',format(item.incoming,'%')) + stat('Belegt',bytes(item.used)) +
       stat('Frei',bytes(free)) + stat('Gesamt',bytes(item.capacity))
@@ -62,9 +64,11 @@ function resourceStats(item) {
 
 function sensorTitle(item) {
   if (!item.kind) return 'Ping'
-  if (item.kind === 'disk') return 'Festplatte · ' + item.label
-  if (item.kind === 'ram') return 'RAM · ' + item.label
-  if (resourceNames[item.kind]) return item.label
+  const kind = item.kind.replace(/^ssh_/,'')
+  if (kind === 'service') return item.label
+  if (kind === 'disk') return 'Festplatte · ' + item.label
+  if (kind === 'ram') return 'RAM · ' + item.label
+  if (resourceNames[kind]) return item.label
   return (item.kind === 'traffic' ? 'Traffic · ' : 'OID · ') + item.label
 }
 
@@ -75,7 +79,7 @@ function renderSensors(device, selectedItem) {
   access.onclick = () => credentials(device)
   const browse = textElement('button', 'SNMP-Browser')
   browse.onclick = () => withAccess(device, browserDialog)
-  tools.append(access, browse, get('configure'))
+  tools.append(access, browse, sshButton(device), get('configure'))
   get('device').append(tools)
   const items = sensorList(device)
   const list = get('list')
@@ -87,13 +91,14 @@ function renderSensors(device, selectedItem) {
     row.className = 'sensor live-row'
     row.setAttribute('aria-pressed', item === selectedItem)
     const label = textElement('span', sensorTitle(item))
-    label.append(textElement('small', !item.kind ? 'ICMP' : 'SNMPv2c · ' +
+    label.append(textElement('small', !item.kind ? 'ICMP' : linuxNames[item.kind] ? 'SSH · ' + linuxNames[item.kind] : 'SNMPv2c · ' +
       (resourceNames[item.kind] || (item.kind === 'traffic' ? 'Port ' : '') + item.target)))
     const badge = textElement('span', states[status])
     badge.className = 'badge ' + status
     const value = item.kind === 'traffic' ? '↓ ' + bandwidth(item.incoming) + '  ↑ ' + bandwidth(item.outgoing)
       : item.kind === 'uptime' ? duration(item.incoming)
-      : item.kind ? format(item.incoming,resourceNames[item.kind] ? '%' : '') : format(item.avg,'ms')
+      : item.kind === 'ssh_service' ? serviceStates[item.status] || '—'
+      : item.kind ? format(item.incoming,resourceNames[item.kind] || linuxNames[item.kind] ? '%' : '') : format(item.avg,'ms')
     row.append(label, badge, textElement('span', value), textElement('span', item.interval + ' s'))
     row.onclick = () => {
       activeSensor = item.kind ? item.id : 'ping'
@@ -109,11 +114,19 @@ function renderSensors(device, selectedItem) {
 function sensorPicker(device) {
   dialog('Sensor hinzufügen', `<div class="picker">
     <button type="button" id="pickPing">Ping · ICMP</button>
+    <div class="protocols"><div><h3>SSH · Linux</h3>
+    ${Object.entries(linuxNames).map(([kind,name]) =>
+      `<button type="button" data-linux="${kind}">${name}</button>`).join('')}
+    </div><div><h3>SNMPv2c</h3>
     ${Object.entries(resourceNames).map(([kind,name]) =>
-      `<button type="button" data-resource="${kind}">SNMPv2c · ${name}</button>`).join('')}
-    <button type="button" id="pickPorts">SNMPv2c · Schnittstellen und Traffic</button>
-    <button type="button" id="pickOID">SNMPv2c · OID im Browser auswählen</button>
-    </div>`, () => {})
+      `<button type="button" data-resource="${kind}">${name}</button>`).join('')}
+    <button type="button" id="pickPorts">Schnittstellen und Traffic</button>
+    <button type="button" id="pickOID">OID im Browser auswählen</button>
+    </div></div></div>`, () => {})
+  modal.classList.add('wide')
+  for (const button of modal.querySelectorAll('[data-linux]')) {
+    button.onclick = () => pickLinux(device,button.dataset.linux)
+  }
   if (device.interval) {
     get('pickPing').disabled = true
     get('pickPing').textContent += ' (vorhanden)'
@@ -181,15 +194,19 @@ function credentials(device, next) {
 }
 
 async function resourceDialog(device, kind) {
-  dialog(resourceNames[kind] + ' · ' + device.name, `
+  const linux = Boolean(linuxNames[kind])
+  const filterable = kind === 'ssh_service' || kind === 'ssh_disk'
+  dialog((linuxNames[kind] || resourceNames[kind]) + ' · ' + device.name, `
+    ${filterable ? '<input type="search" id="searchTarget" placeholder="Nach Namen filtern" aria-label="Messziele filtern">' : ''}
     <div class="results" id="resources">Messwerte werden abgefragt …</div>
     ${intervalSelect}
     <div class="actions"><button class="primary" id="saveResource" disabled>Sensor hinzufügen</button></div>`,
     fields => createSensors(device,kind,fields.getAll('target'),fields))
+  if (filterable) modal.classList.add('wide')
   const box = get('resources')
   const save = get('saveResource')
   try {
-    const choices = await request('/' + device.id + '/snmp/resources?kind=' + kind)
+    const choices = await request('/' + device.id + (linux ? '/ssh' : '/snmp') + '/resources?kind=' + kind)
     if (!box.isConnected || !modal.open) return
     box.replaceChildren()
     const update = () => {
@@ -207,9 +224,16 @@ async function resourceDialog(device, kind) {
       check.disabled = device.sensors.some(item => item.kind === kind && item.target === choice.Target)
       check.checked = !check.disabled && choices.length === 1
       check.onchange = update
-      row.append(check, textElement('span',choice.Name), textElement('span',choice.Capacity ? bytes(choice.Capacity) : ''),
+      row.append(check, textElement('span',choice.Name), textElement('span',choice.Capacity ? bytes(choice.Capacity) : choice.State || ''),
         textElement('span',check.disabled ? 'Vorhanden' : ''))
       box.append(row)
+    }
+    if (filterable) {
+      const filter = get('searchTarget')
+      filter.oninput = () => {
+        for (const row of box.children) row.hidden = !row.textContent.toLowerCase().includes(filter.value.toLowerCase())
+      }
+      filter.oninput()
     }
     if (kind === 'uptime' && choices[0].Name === 'SNMP-Laufzeit') {
       box.append(textElement('p','Das Gerät meldet nur die Laufzeit des SNMP-Dienstes.'))
@@ -221,6 +245,12 @@ async function resourceDialog(device, kind) {
     retry.type = 'button'
     retry.onclick = () => resourceDialog(device,kind)
     box.replaceChildren(textElement('p',error.message),retry)
+    if (linux) {
+      const access = textElement('button','SSH-Zugang prüfen')
+      access.type = 'button'
+      access.onclick = () => trustSSH(device,false,item => resourceDialog(item,kind))
+      box.append(access)
+    }
   }
 }
 
@@ -357,7 +387,7 @@ function browserDialog(device) {
   load(false)
 }
 
-function renderSNMP(device, item, data) {
+function renderSensor(device, item, data) {
   const status = state(item)
   const traffic = item.kind === 'traffic'
   const last = item.at ? new Date(item.at).toLocaleString('de-DE') : 'ausstehend'
@@ -366,7 +396,7 @@ function renderSNMP(device, item, data) {
   const views = {rate:'Traffic',usage:'Auslastung',errors:'Fehler',discards:'Verworfen'}
   const view = traffic ? trafficView : 'rate'
   const uptimeHours = item.kind === 'uptime' && data.points.some(point => point.incoming >= 3600)
-  const unit = item.kind === 'uptime' ? (uptimeHours ? 'h' : 's') : resourceNames[item.kind] ? '%' : {usage:'%',errors:'Fehler/s',discards:'Pakete/s'}[view]
+  const unit = item.kind === 'uptime' ? (uptimeHours ? 'h' : 's') : resourceNames[item.kind] || linuxNames[item.kind] ? '%' : {usage:'%',errors:'Fehler/s',discards:'Pakete/s'}[view]
   const channels = row => {
     if (uptimeHours) return [row.incoming == null ? null : row.incoming / 3600, null]
     if (view === 'errors') return [row.inErrors,row.outErrors]
@@ -388,7 +418,7 @@ function renderSNMP(device, item, data) {
     <div><span>Port</span><strong>${portState}</strong></div>
     <div><span>Geschwindigkeit</span><strong>${bandwidth(item.speed || null)}</strong></div>`
     : resourceStats(item)
-  get('detail').innerHTML = `<div class="row"><div><small>SNMPv2c · alle ${item.interval} s</small>
+  get('detail').innerHTML = `<div class="row"><div><small>${linuxNames[item.kind] ? 'SSH' : 'SNMPv2c'} · alle ${item.interval} s</small>
     <h2><span id="sensorTitle"></span><span class="badge ${status}">${states[status]}</span></h2></div>
     <div class="ranges">${[1,24,168].map(value =>
       `<button data-hours="${value}" aria-pressed="${hours === value}">${value === 168 ? '7 Tage' : value + ' Std.'}</button>`).join('')}</div></div>
@@ -409,7 +439,7 @@ function renderSNMP(device, item, data) {
   document.querySelectorAll('[data-view]').forEach(button => {
     button.onclick = () => {
       trafficView = button.dataset.view
-      renderSNMP(device,item,data)
+      renderSensor(device,item,data)
     }
   })
   get('edit').onclick = () => {
