@@ -41,8 +41,10 @@ PostgreSQL hält die Rohdaten sieben Tage vor. Für die Graphen bildet die API M
 systemctl status borstimon
 sudo journalctl -u borstimon -n 50 --no-pager
 sudo -u borstimon psql -d borstimon -c 'SELECT 1'
-sudo -u borstimon setpriv --no-new-privs /usr/bin/ping -n -q -c 3 -- 127.0.0.1
+systemctl show borstimon -p User -p AmbientCapabilities -p CapabilityBoundingSet
 ```
+
+Die Installation testet den lokalen Ping unter dem Dienstkonto mit gesperrter Rechteerweiterung. Wenn das Konto keine ICMP-Sockets öffnen darf, erhält der Dienst über die von BorstiMon verwaltete Datei `/etc/systemd/system/borstimon.service.d/20-borstimon-ping.conf` die zusätzliche Berechtigung `CAP_NET_RAW`. Sie gilt dann auch für den Go-Prozess. Die systemweite Ping-Konfiguration bleibt unverändert. Bei erneuter Installation und erfolgreichem Test ohne Zusatzrechte entfernt der Installer diese Datei wieder.
 
 Bei fehlender ICMP-Berechtigung die Gruppen des Dienstkontos mit `id borstimon` und den zugelassenen Bereich mit `sysctl net.ipv4.ping_group_range` prüfen. Der Dienst arbeitet ohne Root-Rechte. Die Überwachung benötigt keinen zusätzlichen Agenten auf dem Ziel.
 

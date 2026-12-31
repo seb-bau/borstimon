@@ -15,6 +15,7 @@ Restart=on-failure
 RestartSec=10
 TimeoutStopSec=30
 NoNewPrivileges=true
+CapabilityBoundingSet=CAP_NET_RAW
 PrivateTmp=true
 PrivateDevices=true
 ProtectSystem=strict

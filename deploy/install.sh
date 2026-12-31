@@ -34,6 +34,18 @@ install -m 0755 ./borstimon /usr/local/bin/borstimon.new
 mv -f /usr/local/bin/borstimon.new /usr/local/bin/borstimon
 install -m 0644 prototype/live.html prototype/live.js prototype/style.css prototype/borstimon.webp /usr/share/borstimon/
 install -m 0644 deploy/borstimon.service /etc/systemd/system/
+capability=/etc/systemd/system/borstimon.service.d/20-borstimon-ping.conf
+if diagnostic=$(LC_ALL=C runuser -u borstimon -- setpriv --no-new-privs /usr/bin/ping -n -q -c 1 -W 1 -- 127.0.0.1 2>&1); then
+    rm -f "$capability"
+else
+    case "$diagnostic" in
+        *"Operation not permitted"*|*"Permission denied"*) ;;
+        *) echo "Lokaler Ping-Test fehlgeschlagen. $diagnostic" >&2; exit 1 ;;
+    esac
+    echo "Das Dienstkonto benötigt CAP_NET_RAW für Ping. Aktiviere die Berechtigung nur für BorstiMon."
+    install -d -m 0755 /etc/systemd/system/borstimon.service.d
+    install -m 0644 deploy/20-borstimon-ping.conf "$capability"
+fi
 systemctl daemon-reload
 systemctl enable borstimon
 systemctl restart borstimon
