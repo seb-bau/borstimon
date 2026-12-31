@@ -59,7 +59,7 @@ Wähle am Gerät **Sensor hinzufügen** und den gewünschten Typ. BorstiMon ermi
 | Festplatten | Je ein Sensor pro gewähltem Eintrag für Festplatten, Wechselmedien oder Netzlaufwerke in `hrStorageTable`. Die Belegung wird aus den gemeldeten Zuordnungseinheiten berechnet. Ändert sich die Zuordnung am Index, meldet der Sensor einen Fehler. |
 | Betriebszeit | `hrSystemUptime.0` liefert die Systemlaufzeit. Wenn nur `sysUpTime.0` verfügbar ist, heißt der Sensor **SNMP-Laufzeit** und zeigt die Laufzeit des SNMP-Dienstes. Der 32-Bit-Zähler kann nach rund 497 Tagen überlaufen. |
 
-Die Standardwerte stammen aus der HOST-RESOURCES-MIB, die Ersatzwerte für CPU und RAM aus der UCD-SNMP-MIB. Die benötigten Zweige müssen am Ziel lesbar sein. Bei Geräten mit herstellerspezifischen Messwerten kannst du eine numerische OID über den SNMP-Browser auswählen.
+Nach einem Neustart von Net-SNMP kann die erste CPU-Messung etwa eine Minute dauern. Mit **Erneut abfragen** kannst du die Erkennung wiederholen.\n\nDie Standardwerte stammen aus der HOST-RESOURCES-MIB, die Ersatzwerte für CPU und RAM aus der UCD-SNMP-MIB. Die benötigten Zweige müssen am Ziel lesbar sein. Bei Geräten mit herstellerspezifischen Messwerten kannst du eine numerische OID über den SNMP-Browser auswählen.
 
 ## Schnittstellen überwachen
 

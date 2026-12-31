@@ -22,7 +22,17 @@ curl -fsS "$device/snmp/ports" | jq -e 'any(.[]; .Name=="lo")'
 
 for kind in ram disk uptime cpu; do
   echo "Teste $kind"
-  target=$(curl -fsS "$device/snmp/resources?kind=$kind" | jq -er '.[0].Target')
+  url="$device/snmp/resources?kind=$kind"
+  if [ "$kind" = cpu ]; then
+    for attempt in $(seq 1 30); do
+      status=$(curl -sS -o /dev/null -w '%{http_code}' "$url")
+      if [ "$status" != 422 ]; then
+        break
+      fi
+      sleep 3
+    done
+  fi
+  target=$(curl -fsS "$url" | jq -er '.[0].Target')
   body=$(jq -nc --arg kind "$kind" --arg target "$target" '{kind:$kind,targets:[$target],interval:30}')
   sensor=$(curl -fsS --json "$body" "$device/sensors" | jq -er '.[0]')
 done

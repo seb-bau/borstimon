@@ -57,7 +57,7 @@ func readCPU(client agent) (float64, int, error) {
 	}
 	idle, ok := nonNegative(data[cpuIdle])
 	if !ok || idle > 100 {
-		return 0, 0, errors.New("Keine CPU-Werte. Zugriff auf hrProcessorLoad oder ssCpuIdle prüfen.")
+		return 0, 0, errors.New("Keine CPU-Werte. Nach einem SNMP-Neustart etwa eine Minute warten. Andernfalls Zugriff auf hrProcessorLoad oder ssCpuIdle prüfen.")
 	}
 	return 100 - idle, 0, nil
 }

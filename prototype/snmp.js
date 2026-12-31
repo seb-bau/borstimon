@@ -216,7 +216,11 @@ async function resourceDialog(device, kind) {
     }
     update()
   } catch (error) {
-    box.textContent = error.message
+    if (!box.isConnected || !modal.open) return
+    const retry = textElement('button','Erneut abfragen')
+    retry.type = 'button'
+    retry.onclick = () => resourceDialog(device,kind)
+    box.replaceChildren(textElement('p',error.message),retry)
   }
 }
 
