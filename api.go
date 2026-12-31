@@ -71,7 +71,7 @@ func decode(w http.ResponseWriter, r *http.Request, target any) bool {
 
 func routes(db *sql.DB, web string, key []byte) http.Handler {
 	mux := http.NewServeMux()
-	for _, file := range []string{"live.html", "live.js", "snmp.js", "ssh.js", "style.css", "borstimon.webp"} {
+	for _, file := range []string{"live.html", "live.js", "snmp.js", "ssh.js", "https.js", "style.css", "borstimon.webp"} {
 		path := "/" + file
 		if file == "live.html" {
 			path = "/{$}"
@@ -109,6 +109,9 @@ func routes(db *sql.DB, web string, key []byte) http.Handler {
 		})
 	}
 	service := sensorEngine{db, key}
+	deviceRoute("POST /api/devices/{id}/https/test", service.webSensor)
+	deviceRoute("POST /api/devices/{id}/https", service.webSensor)
+	deviceRoute("PUT /api/devices/{id}/https/{sensor}", service.webSensor)
 	for _, pattern := range []string{"PUT /api/devices/{id}/ssh", "PUT /api/devices/{id}/group-ssh",
 		"DELETE /api/devices/{id}/ssh", "DELETE /api/devices/{id}/group-ssh",
 		"POST /api/devices/{id}/ssh/host", "PUT /api/devices/{id}/ssh/host"} {

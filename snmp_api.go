@@ -131,13 +131,13 @@ func (s sensorEngine) configure(w http.ResponseWriter, r *http.Request) {
    ON CONFLICT(group_name) DO UPDATE SET port=excluded.port,secret=excluded.secret RETURNING group_name)
    UPDATE snmp_sensors s SET baseline=NULL,generation=generation+1,next_run=now(),busy_until='-infinity'
    FROM devices d JOIN updated u USING(group_name) LEFT JOIN snmp_devices c ON c.device_id=d.id
-   WHERE s.device_id=d.id AND c.device_id IS NULL AND NOT starts_with(s.kind,'ssh_')`, group, body.Port, secret)
+   WHERE s.device_id=d.id AND c.device_id IS NULL AND s.kind IN ('traffic','oid','cpu','ram','disk','uptime')`, group, body.Port, secret)
 	} else {
 		_, err = s.db.ExecContext(r.Context(), `WITH updated AS (
  INSERT INTO snmp_devices(device_id,port,secret) VALUES($1,$2,$3)
  ON CONFLICT(device_id) DO UPDATE SET port=excluded.port,secret=excluded.secret RETURNING device_id)
  UPDATE snmp_sensors SET baseline=NULL,generation=generation+1,next_run=now(),busy_until='-infinity'
- WHERE NOT starts_with(kind,'ssh_') AND device_id IN (SELECT device_id FROM updated)`, id, body.Port, secret)
+ WHERE kind IN ('traffic','oid','cpu','ram','disk','uptime') AND device_id IN (SELECT device_id FROM updated)`, id, body.Port, secret)
 	}
 	if err != nil {
 		fail(w, err)
@@ -155,16 +155,16 @@ func (s sensorEngine) removeAccess(w http.ResponseWriter, r *http.Request) {
 		err = s.db.QueryRowContext(ctx, `DELETE FROM snmp_groups g
    WHERE g.group_name=(SELECT group_name FROM devices WHERE id=$1)
    AND NOT EXISTS (SELECT 1 FROM devices d JOIN snmp_sensors s ON s.device_id=d.id
-    LEFT JOIN snmp_devices c ON d.id=c.device_id WHERE d.group_name=g.group_name AND c.device_id IS NULL AND NOT starts_with(s.kind,'ssh_'))
+    LEFT JOIN snmp_devices c ON d.id=c.device_id WHERE d.group_name=g.group_name AND c.device_id IS NULL AND s.kind IN ('traffic','oid','cpu','ram','disk','uptime'))
    RETURNING group_name`, id).Scan(&name)
 	} else {
 		var removed int64
 		err = s.db.QueryRowContext(ctx, `WITH removed AS (
    DELETE FROM snmp_devices c WHERE c.device_id=$1 AND
    (EXISTS (SELECT 1 FROM devices d JOIN snmp_groups g USING(group_name) WHERE d.id=$1)
-   OR NOT EXISTS (SELECT 1 FROM snmp_sensors WHERE device_id=$1 AND NOT starts_with(kind,'ssh_'))) RETURNING device_id
+   OR NOT EXISTS (SELECT 1 FROM snmp_sensors WHERE device_id=$1 AND kind IN ('traffic','oid','cpu','ram','disk','uptime'))) RETURNING device_id
   ), reset AS (UPDATE snmp_sensors SET baseline=NULL,generation=generation+1,next_run=now(),busy_until='-infinity'
-   WHERE NOT starts_with(kind,'ssh_') AND device_id IN (SELECT device_id FROM removed)) SELECT device_id FROM removed`, id).Scan(&removed)
+   WHERE kind IN ('traffic','oid','cpu','ram','disk','uptime') AND device_id IN (SELECT device_id FROM removed)) SELECT device_id FROM removed`, id).Scan(&removed)
 	}
 	if errors.Is(err, sql.ErrNoRows) {
 		http.Error(w, "Zugang fehlt oder wird noch von Sensoren benötigt.", 409)
@@ -329,6 +329,7 @@ func (s sensorEngine) add(w http.ResponseWriter, r *http.Request) {
 const snmpInventory = `
  'port',COALESCE(c.port,g.port),'groupPort',g.port,'ownAccess',c.device_id IS NOT NULL,'sensors',COALESCE((
  SELECT json_agg(json_build_object(
+ 'webConfig',t.web_config,'webResult',t.web_result,
  'id',t.id,'kind',t.kind,'label',t.label,'target',t.target,'speed',t.speed,
  'interval',t.interval_s,'paused',t.paused,'busy',t.busy_until>now(),
  'capacity',m.capacity_bytes,'used',m.used_bytes,'processors',m.processors,
@@ -338,7 +339,7 @@ const snmpInventory = `
  ) ORDER BY t.id)
  FROM snmp_sensors t LEFT JOIN LATERAL (
  SELECT * FROM snmp_samples WHERE sensor_id=t.id ORDER BY measured_at DESC LIMIT 1
- ) m ON true WHERE t.device_id=d.id),'[]'::json),`
+ ) m ON t.web_config IS NULL OR t.web_result IS NOT NULL WHERE t.device_id=d.id),'[]'::json),`
 
 const snmpHistory = `
  SELECT json_build_object('now',now(),'points',COALESCE(json_agg(data ORDER BY bucket),'[]'::json)) FROM (

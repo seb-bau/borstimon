@@ -29,6 +29,7 @@ jobs:
           node --check prototype/live.js
           node --check prototype/snmp.js
           node --check prototype/ssh.js
+          node --check prototype/https.js
           node --test tests/model.test.cjs
       - name: PostgreSQL und lokalen Ping testen
         run: |

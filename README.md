@@ -2,17 +2,17 @@
 
 # BorstiMon
 
-BorstiMon überwacht Geräte per Ping, SNMPv2c und SSH. Wähle am Gerät systemd-Dienste, CPU, RAM, Festplatten, Betriebszeit, Schnittstellen oder einzelne numerische Messwerte aus. Die deutsche Oberfläche erstellt für jeden Sensor einen Graphen und speichert die Historie in PostgreSQL.
+BorstiMon überwacht Geräte per Ping, SNMPv2c, SSH und HTTPS. Wähle am Gerät Zertifikate, Webseiten, systemd-Dienste, CPU, RAM, Festplatten, Betriebszeit, Schnittstellen oder einzelne numerische Messwerte aus. Die deutsche Oberfläche erstellt für jeden Sensor einen Graphen und speichert die Historie in PostgreSQL.
 
 ## Auf Ubuntu Server 24.04 oder 26.04 LTS installieren
 
-Der Build benötigt Go ab 1.26 für die SSH-Bibliothek. Bei einem älteren Go ab 1.21 lädt `GOTOOLCHAIN=auto` die benötigte Toolchain über den Go-Modulproxy nach. Auf dem Zielgerät brauchst du je nach Sensor einen vorhandenen SNMPv2c-Dienst mit Lesezugriff oder einen SSH-Zugang.
+Der Build benötigt Go ab 1.26 für die SSH-Bibliothek. Bei einem älteren Go ab 1.21 lädt `GOTOOLCHAIN=auto` die benötigte Toolchain über den Go-Modulproxy nach. Je nach Sensor benötigt BorstiMon einen lesbaren SNMPv2c-Dienst, einen SSH-Zugang oder einen erreichbaren HTTPS-Endpunkt.
 
 Die folgenden Befehle setzen eine lokale PostgreSQL-Standardinstallation mit Peer-Anmeldung und ein ausgechecktes Repository voraus. Führe sie im Projektverzeichnis aus. Für den Build muss der Go-Modulproxy erreichbar sein.
 
 ```bash
 sudo apt update
-sudo apt install golang-go postgresql iputils-ping curl
+sudo apt install golang-go postgresql iputils-ping curl ca-certificates
 GOTOOLCHAIN=auto go build -o borstimon .
 sudo sh deploy/install.sh
 ```
@@ -36,6 +36,26 @@ ssh -N -L 8787:127.0.0.1:8787 benutzer@server
 Der Sensor sendet pro Messung drei Pakete über das lokale Programm `ping`. Du kannst ein Intervall von 30, 60 oder 300 Sekunden wählen. Eine fehlende Antwort auf alle drei Pakete ergibt 100 % Verlust und keine Latenz. Lokale Fehler wie fehlende ICMP-Rechte erhalten einen eigenen Fehlertext ohne erfundene Messwerte.
 
 PostgreSQL hält die Rohdaten sieben Tage vor. Für die Graphen bildet die API Mittelwerte über 5 Sekunden, 5 Minuten oder 30 Minuten, je nach gewähltem Zeitraum. Pausieren erhält die Historie. Löschen entfernt die zugehörigen Messwerte.
+
+## HTTPS überwachen
+
+1. Lege ein Gerät mit der IP-Adresse oder dem DNS-Namen des Servers an. Wähle **Sensor hinzufügen → HTTPS → Zertifikat** oder **Inhaltsprüfung**.
+2. Übernimm den Servernamen und Port 443 oder trage die gewünschte Website und ihren Port ein. Der Verbindungsaufbau erfolgt immer zur Geräteadresse. Bei mehreren Websites auf einer IP bestimmt der Servername, welches Zertifikat und welche Seite BorstiMon prüft.
+3. Probiere die Einstellungen über **Jetzt testen** aus. Dabei wird kein Messwert gespeichert. Mit **Sensor hinzufügen** startest du die regelmäßige Messung.
+
+### Zertifikat
+
+BorstiMon prüft beim TLS-Verbindungsaufbau den Servernamen, die Gültigkeit und die Vertrauenskette. Der Graph zeigt die Restlaufzeit des Serverzertifikats in Tagen. Die Detailansicht nennt Ablaufzeit und Aussteller, sofern verfügbar. Die Standardwerte sind eine Warnung bei höchstens 30 Tagen und ein Fehler bei höchstens 7 Tagen Restlaufzeit. Ungültige Zertifikate lösen unabhängig davon einen Fehler aus.
+
+Beide HTTPS-Sensoren verwenden mindestens TLS 1.2 und den Zertifikatsspeicher des Monitoring-Servers. Bei einer internen Zertifizierungsstelle muss deren Stammzertifikat dort vertrauenswürdig sein. Starte BorstiMon nach einer Änderung am Zertifikatsspeicher neu.
+
+### Inhaltsprüfung
+
+Gib einen Pfad wie `/status` und einen Text wie `Betriebsbereit` an. Für eine erfolgreiche Prüfung muss die letzte HTTP-Antwort einen 2xx-Status haben und den Text mit genau dieser Groß- und Kleinschreibung enthalten. Der Graph zeigt die Antwortzeit in Millisekunden. Die Detailansicht zeigt den HTTP-Status und den Texttreffer.
+
+BorstiMon führt einen GET-Aufruf aus und liest den Antworttext ohne JavaScript-Ausführung. Es folgt bis zu fünf HTTPS-Weiterleitungen auf demselben Host und Port. Für die gesamte Prüfung gelten zehn Sekunden und für den Antwortinhalt höchstens 2 MiB. Bei einer fehlgeschlagenen Zertifikatsprüfung wird kein Seiteninhalt abgerufen.
+
+Pfad und Suchtext sind für Nutzer der Oberfläche und der API sichtbar. Trage dort keine Zugangsdaten oder Tokens ein. BorstiMon speichert keine Antwortinhalte. Über **Bearbeiten** kannst du Suchtext, Schwellen oder Intervall ändern. Für ein anderes Ziel oder einen anderen Pfad legst du einen neuen Sensor mit eigener Historie an.
 
 ## Linux über SSH überwachen
 
@@ -139,7 +159,7 @@ Der letzte Aufruf benötigt eine eigene Testdatenbank mit Rechten zum Erstellen 
 
 ### Separate Oberflächendemo
 
-Die lokale Datei [prototype/index.html](prototype/index.html) enthält weiterhin den Entwurf mit simulierten Geräten und Sensoren. HTTPS und Skripte sind weiterhin Vorschauen. Der laufende Dienst verwendet die oben beschriebenen Ping-, SSH- und SNMP-Sensoren und liefert keine Demo-Daten aus.
+Die lokale Datei [prototype/index.html](prototype/index.html) enthält weiterhin den Entwurf mit simulierten Geräten und Sensoren. Skripte sind weiterhin eine Vorschau. Der laufende Dienst verwendet die oben beschriebenen Ping-, SSH-, HTTPS- und SNMP-Sensoren und liefert keine Demo-Daten aus.
 
 ## Lizenz
 
