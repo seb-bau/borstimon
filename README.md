@@ -44,6 +44,8 @@ PostgreSQL hält die Rohdaten sieben Tage vor. Für die Graphen bildet die API M
 3. Filtere die erkannten Schnittstellen nach Portname oder Beschreibung. Wähle einzelne Ports oder **Aktive auswählen**. Bereits angelegte Sensoren sind markiert.
 4. Übernimm das Intervall und bestätige die Auswahl. Pro Port wird ein Sensor angelegt. Klicke auf eine Sensorzeile, um die Kurven für Empfang und Versand zu öffnen.
 
+Im Graphen kannst du zwischen Traffic, prozentualer Auslastung, Fehlern und verworfenen Paketen pro Sekunde wechseln. Fehlende Zähler erscheinen als Strich. Die Geschwindigkeit für die Auslastung stammt aus der Schnittstellenerkennung beim Anlegen.
+
 BorstiMon liest IF-MIB und IF-MIB-Erweiterungen aus. Es erkennt bis zu 2.048 Schnittstellen je Gerät und übernimmt bis zu 256 pro Auswahl. Namenswechsel am selben Index führen zu einer Fehlermeldung. Prüfe in diesem Fall die Zuordnung vor einer Neuanlage.
 
 Die erste Abfrage liefert den Zählerstand. Die zweite folgt nach etwa drei Sekunden. Erst dann lässt sich die Datenrate aus der Differenz und der verstrichenen Zeit berechnen. Danach gilt das gewählte Intervall. Neustarts, Zählerrücksetzungen und unbekannte Werte können Lücken erzeugen. Das verhindert irreführende Spitzen. BorstiMon bevorzugt 64-Bit-Zähler. Bei 32-Bit-Zählern muss die Geschwindigkeit bekannt und das Zeitfenster kurz genug sein, um Mehrfachüberläufe auszuschließen.

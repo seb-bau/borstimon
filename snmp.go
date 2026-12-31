@@ -26,7 +26,7 @@ var names = map[string]string{
 	mib + "1.4": "sysContact", mib + "1.5": "sysName", mib + "1.6": "sysLocation",
 	mib + "2.1": "ifNumber", ifTable + "1": "ifIndex", ifTable + "2": "ifDescr", ifTable + "3": "ifType",
 	ifTable + "4": "ifMtu", ifTable + "5": "ifSpeed", ifTable + "6": "ifPhysAddress", ifTable + "7": "ifAdminStatus",
-	ifTable + "8": "ifOperStatus", ifTable + "10": "ifInOctets", ifTable + "14": "ifInErrors", ifTable + "16": "ifOutOctets",
+	ifTable + "8": "ifOperStatus", ifTable + "10": "ifInOctets", ifTable + "13": "ifInDiscards", ifTable + "19": "ifOutDiscards", ifTable + "14": "ifInErrors", ifTable + "16": "ifOutOctets",
 	ifTable + "20": "ifOutErrors", ifX + "1": "ifName", ifX + "6": "ifHCInOctets", ifX + "10": "ifHCOutOctets",
 	ifX + "15": "ifHighSpeed", ifX + "18": "ifAlias", ifX + "19": "ifCounterDiscontinuityTime",
 }

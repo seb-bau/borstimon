@@ -1,4 +1,5 @@
 let activeSensor = null
+let trafficView = 'rate'
 const intervalSelect = `<label>Abfrageintervall<select name="interval" id="interval">
   <option value="30">30 Sekunden</option><option value="60" selected>1 Minute</option>
   <option value="300">5 Minuten</option></select></label>`
@@ -62,6 +63,7 @@ function renderSensors(device, selectedItem) {
     row.append(label, badge, textElement('span', value), textElement('span', item.interval + ' s'))
     row.onclick = () => {
       activeSensor = item.kind ? item.id : 'ping'
+      trafficView = 'rate'
       metric = 'avg'
       refresh()
       get('device').scrollIntoView()
@@ -106,6 +108,7 @@ function credentials(device, next) {
 function createSensors(device, kind, targets, fields) {
   const body = { kind, targets, label: fields.get('label') || '', interval: Number(fields.get('interval')) }
   action('/' + device.id + '/sensors', 'POST', body, ids => {
+    trafficView = 'rate'
     activeSensor = ids[0]
     hours = 1
   })
@@ -241,8 +244,26 @@ function renderSNMP(device, item, data) {
   const last = item.at ? new Date(item.at).toLocaleString('de-DE') : 'ausstehend'
   const path = `/${device.id}/sensors/${item.id}`
   const portState = item.status === 1 ? 'Aktiv' : item.status === 2 ? 'Inaktiv' : 'Unbekannt'
-  const stats = traffic ? `<div><span class="in">↓ Empfang</span><strong>${bandwidth(item.incoming)}</strong></div>
-    <div><span class="out">↑ Versand</span><strong>${bandwidth(item.outgoing)}</strong></div>
+  const views = {rate:'Traffic',usage:'Auslastung',errors:'Fehler',discards:'Verworfen'}
+  const view = traffic ? trafficView : 'rate'
+  const unit = {usage:'%',errors:'Fehler/s',discards:'Pakete/s'}[view]
+  const channels = row => {
+    if (view === 'errors') return [row.inErrors,row.outErrors]
+    if (view === 'discards') return [row.inDiscards,row.outDiscards]
+    if (view === 'usage') return [row.incoming,row.outgoing].map(value =>
+      value == null || !item.speed ? null : value * 100 / item.speed)
+    return [row.incoming,row.outgoing]
+  }
+  const dataset = unit ? {...data,points:data.points.map(row => {
+    const [incoming,outgoing] = channels(row)
+    return {at:row.at,incoming,outgoing}
+  })} : data
+  const [incoming,outgoing] = channels(item)
+  const show = value => unit ? format(value,unit) : bandwidth(value)
+  const total = item.incoming == null || item.outgoing == null ? null : item.incoming + item.outgoing
+  const stats = traffic ? `<div><span class="in">↓ Empfang</span><strong>${show(incoming)}</strong></div>
+    <div><span class="out">↑ Versand</span><strong>${show(outgoing)}</strong></div>
+    ${view === 'rate' ? `<div><span>Gesamt</span><strong>${bandwidth(total)}</strong></div>` : ''}
     <div><span>Port</span><strong>${portState}</strong></div>
     <div><span>Geschwindigkeit</span><strong>${bandwidth(item.speed || null)}</strong></div>`
     : `<div><span>Rohwert</span><strong>${format(item.incoming,'')}</strong></div>`
@@ -251,7 +272,9 @@ function renderSNMP(device, item, data) {
     <div class="ranges">${[1,24,168].map(value =>
       `<button data-hours="${value}" aria-pressed="${hours === value}">${value === 168 ? '7 Tage' : value + ' Std.'}</button>`).join('')}</div></div>
     <div class="legend">${stats}</div><p id="problem"></p>
-    ${graph(data,item.interval,item.kind)}
+    ${traffic ? `<div class="ranges metrics">${Object.entries(views).map(([key,title]) =>
+      `<button data-view="${key}" aria-pressed="${key === view}">${title}</button>`).join('')}</div>` : ''}
+    ${graph(dataset,item.interval,item.kind,unit)}
     <div class="actions"><small>Letzte Messung · ${last}</small>
     <button id="edit">Bearbeiten</button>
     <button id="now" ${item.paused || item.busy ? 'disabled' : ''}>${item.busy ? 'Misst …' : 'Jetzt prüfen'}</button>
@@ -261,6 +284,12 @@ function renderSNMP(device, item, data) {
   get('problem').textContent = item.problem || (traffic && !item.paused && item.incoming == null ? 'Die Datenrate erscheint nach zwei gültigen Messungen.' : '')
   document.querySelectorAll('[data-hours]').forEach(button => {
     button.onclick = () => { hours = Number(button.dataset.hours); refresh() }
+  })
+  document.querySelectorAll('[data-view]').forEach(button => {
+    button.onclick = () => {
+      trafficView = button.dataset.view
+      renderSNMP(device,item,data)
+    }
   })
   get('edit').onclick = () => {
     dialog(sensorTitle(item), intervalSelect + '<div class="actions"><button class="primary">Speichern</button></div>',

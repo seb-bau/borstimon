@@ -88,15 +88,15 @@ function renderTree() {
   if (!groups.size) tree.textContent = devices.length ? 'Keine Treffer' : 'Keine Geräte'
 }
 
-function graph(data, interval, kind) {
+function graph(data, interval, kind, customUnit) {
   const end = Date.parse(data.now)
   const span = hours * 3600000
   const gap = Math.max(interval * 2.2, {1: 10, 24: 600, 168: 3600}[hours]) * 1000
   const keys = kind === 'traffic' ? ['incoming','outgoing'] : [kind ? 'incoming' : metric]
   const trafficPeak = Math.max(0, ...data.points.map(point => Math.max(point.incoming || 0,point.outgoing || 0)))
   const scale = trafficPeak >= 1e9 ? 3 : trafficPeak >= 1e6 ? 2 : trafficPeak >= 1000 ? 1 : 0
-  const unit = kind === 'traffic' ? ['bit/s','kbit/s','Mbit/s','Gbit/s'][scale] : kind ? '' : metric === 'avg' ? 'ms' : '%'
-  const divisor = kind === 'traffic' ? 1000 ** scale : 1
+  const unit = customUnit || (kind === 'traffic' ? ['bit/s','kbit/s','Mbit/s','Gbit/s'][scale] : kind ? '' : metric === 'avg' ? 'ms' : '%')
+  const divisor = kind === 'traffic' && !customUnit ? 1000 ** scale : 1
   const peak = Math.max(.001, ...data.points.flatMap(point => keys.map(key => Math.abs(point[key] || 0) / divisor)))
   const maximum = unit === '%' ? 100 : peak * 1.1
   const minimum = data.points.some(point => keys.some(key => point[key] < 0)) ? -maximum : 0
@@ -116,7 +116,7 @@ function graph(data, interval, kind) {
       if (previous && time - previous.time <= gap) {
         paths.push(`<path d="M${previous.x} ${previous.y}L${x} ${y}" stroke="${color}" stroke-width="2" vector-effect="non-scaling-stroke"/>`)
       }
-      const title = new Date(time).toLocaleString('de-DE') + ' · ' + (kind === 'traffic' ? (key === 'incoming' ? 'Empfang ' : 'Versand ') + bandwidth(point[key]) : format(value, unit))
+      const title = new Date(time).toLocaleString('de-DE') + ' · ' + (kind === 'traffic' ? (key === 'incoming' ? 'Empfang ' : 'Versand ') + (customUnit ? format(value,unit) : bandwidth(point[key])) : format(value, unit))
       paths.push(`<circle cx="${x}" cy="${y}" r="3" fill="${color}"><title>${title}</title></circle>`)
       previous = { x, y, time }
     }
@@ -299,6 +299,9 @@ function pingDialog(item) {
   get('interval').value = item.interval || 60
 }
 
+modal.addEventListener('close', () => {
+  if (!modal.open) modal.replaceChildren()
+})
 get('search').oninput = () => { collapsed.clear(); renderTree() }
 get('addDevice').onclick = addDevice
 get('openMenu').onclick = () => document.body.classList.add('menu')

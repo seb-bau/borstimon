@@ -18,6 +18,7 @@ func TestTraffic(t *testing.T) {
 		ifX + "6.4":  {Type: snmp.Counter64, Value: uint64(1 << 63)},
 		ifX + "10.4": {Type: snmp.Counter64, Value: uint64(123)},
 	}
+	data[ifTable+"14.4"] = snmp.SnmpPDU{Type: snmp.Counter32, Value: uint32(7)}
 	first := job.sample(data, start)
 	if first.in != nil || first.problem != "" || first.baseline == nil {
 		t.Fatal(first)
@@ -26,7 +27,11 @@ func TestTraffic(t *testing.T) {
 	data[ifX+"6.4"] = snmp.SnmpPDU{Type: snmp.Counter64, Value: uint64(1<<63 + 500)}
 	data[ifX+"10.4"] = snmp.SnmpPDU{Type: snmp.Counter64, Value: uint64(1123)}
 	after := start.Add(2 * time.Second)
+	data[ifTable+"14.4"] = snmp.SnmpPDU{Type: snmp.Counter32, Value: uint32(11)}
 	sample := job.sample(data, after)
+	if sample.events[0] == nil || *sample.events[0] != 2 || sample.events[1] != nil {
+		t.Fatal("Fehlerraten", sample)
+	}
 	if sample.in == nil || *sample.in != 2000 || *sample.out != 4000 {
 		t.Fatal(sample)
 	}

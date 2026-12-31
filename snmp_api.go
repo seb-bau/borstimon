@@ -255,6 +255,7 @@ const snmpInventory = `
  'id',t.id,'kind',t.kind,'label',t.label,'target',t.target,'speed',t.speed,
  'interval',t.interval_s,'paused',t.paused,'busy',t.busy_until>now(),
  'at',m.measured_at,'incoming',m.incoming,'outgoing',m.outgoing,'problem',m.problem,'status',m.status,
+ 'inErrors',m.in_errors,'outErrors',m.out_errors,'inDiscards',m.in_discards,'outDiscards',m.out_discards,
  'stale',m.measured_at<now()-(t.interval_s*2+10)*interval '1 second'
  ) ORDER BY t.id)
  FROM snmp_sensors t LEFT JOIN LATERAL (
@@ -264,7 +265,8 @@ const snmpInventory = `
 const snmpHistory = `
  SELECT json_build_object('now',now(),'points',COALESCE(json_agg(data ORDER BY bucket),'[]'::json)) FROM (
  SELECT date_bin($3::integer*interval '1 second',measured_at,'2000-01-01'::timestamptz) AS bucket,
- json_build_object('at',max(measured_at),'incoming',avg(incoming),'outgoing',avg(outgoing)) AS data
+ json_build_object('at',max(measured_at),'incoming',avg(incoming),'outgoing',avg(outgoing),
+ 'inErrors',avg(in_errors),'outErrors',avg(out_errors),'inDiscards',avg(in_discards),'outDiscards',avg(out_discards)) AS data
  FROM snmp_samples WHERE sensor_id=$4 AND sensor_id IN (SELECT id FROM snmp_sensors WHERE device_id=$1)
  AND measured_at>=now()-$2::integer*interval '1 hour' GROUP BY bucket) buckets`
 

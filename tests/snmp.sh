@@ -22,7 +22,7 @@ done
 curl -fsS "$api" | jq -e --argjson id "$id" '
   .[] | select(.id==$id) | (.sensors | length == 2) and
   (.sensors | any(.[]; .kind=="oid" and .incoming>0)) and (tostring | contains("borstimon-ci") | not)'
-curl -fsS "$device/history?sensor=$sensor&hours=1" | jq -e 'any(.points[]; .incoming!=null and .outgoing!=null)'
+curl -fsS "$device/history?sensor=$sensor&hours=1" | jq -e 'any(.points[]; .incoming!=null and .outgoing!=null and .inErrors!=null and .outErrors!=null and .inDiscards!=null and .outDiscards!=null)'
 curl -fsS -X PUT --json '{"paused":true,"interval":60}' "$device/sensors/$sensor"
 sudo systemctl restart borstimon
 curl --retry 5 --retry-connrefused -fsS "$device/snmp/ports" | jq -e 'any(.[]; .Name=="lo")'

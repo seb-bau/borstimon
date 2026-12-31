@@ -32,15 +32,24 @@ CREATE TABLE IF NOT EXISTS snmp_samples(
  measured_at timestamptz NOT NULL, incoming double precision, outgoing double precision,
  status integer, problem text NOT NULL, PRIMARY KEY(sensor_id,measured_at)
 );
+ALTER TABLE snmp_samples
+ ADD COLUMN IF NOT EXISTS in_errors double precision,
+ ADD COLUMN IF NOT EXISTS out_errors double precision,
+ ADD COLUMN IF NOT EXISTS in_discards double precision,
+ ADD COLUMN IF NOT EXISTS out_discards double precision;
 CREATE INDEX IF NOT EXISTS snmp_expiry ON snmp_samples(measured_at);`
 
+var eventColumns = [...]string{ifTable + "14", ifTable + "20", ifTable + "13", ifTable + "19"}
+
 type counters struct {
+	Events                         [4]*uint64
 	At                             time.Time
 	In, Out, Uptime, Discontinuity uint64
 	Wide                           bool
 }
 
 type reading struct {
+	events   [4]*float64
 	at       time.Time
 	in, out  *float64
 	status   int
@@ -61,6 +70,9 @@ func (j sensorJob) oids() []string {
 	}
 	var oids []string
 	for _, column := range []string{ifX + "1", ifTable + "2", ifTable + "8", ifX + "6", ifX + "10", ifTable + "10", ifTable + "16", ifX + "19"} {
+		oids = append(oids, column+"."+j.target)
+	}
+	for _, column := range eventColumns {
 		oids = append(oids, column+"."+j.target)
 	}
 	return oids
@@ -93,7 +105,13 @@ func (j sensorJob) sample(data values, now time.Time) reading {
 			return r
 		}
 	}
-	current := &counters{now, number(in), number(out), number(data[uptime]), number(data[ifX+"19."+j.target]), wide}
+	current := &counters{At: now, In: number(in), Out: number(out), Uptime: number(data[uptime]), Discontinuity: number(data[ifX+"19."+j.target]), Wide: wide}
+	for i, column := range eventColumns {
+		if p := data[column+"."+j.target]; p.Type == snmp.Counter32 {
+			count := number(p)
+			current.Events[i] = &count
+		}
+	}
 	r.baseline = current
 	prev := j.previous
 	if prev == nil || prev.Wide != wide || current.Uptime < prev.Uptime || current.Discontinuity != prev.Discontinuity {
@@ -123,6 +141,13 @@ func (j sensorJob) sample(data values, now time.Time) reading {
 	r.in, r.out = rate(prev.In, current.In), rate(prev.Out, current.Out)
 	if r.in == nil || r.out == nil {
 		r.in, r.out = nil, nil
+		return r
+	}
+	for i, count := range current.Events {
+		if before := prev.Events[i]; count != nil && before != nil && *count >= *before {
+			rate := float64(*count-*before) / seconds
+			r.events[i] = &rate
+		}
 	}
 	return r
 }
@@ -145,8 +170,8 @@ func (s snmpEngine) save(ctx context.Context, j sensorJob, r reading) error {
  UPDATE snmp_sensors SET baseline=$3,busy_until='-infinity',
  next_run=CASE WHEN baseline IS NULL AND $3::jsonb IS NOT NULL THEN now()+interval '3 seconds' ELSE next_run END
  WHERE id=$1 AND generation=$2 AND NOT paused RETURNING id)
- INSERT INTO snmp_samples(sensor_id,measured_at,incoming,outgoing,status,problem)
- SELECT id,$4,$5,$6,$7,$8 FROM finished`, j.id, j.generation, baseline, r.at, r.in, r.out, r.status, r.problem)
+ INSERT INTO snmp_samples(sensor_id,measured_at,incoming,outgoing,status,problem,in_errors,out_errors,in_discards,out_discards)
+ SELECT id,$4,$5,$6,$7,$8,$9,$10,$11,$12 FROM finished`, j.id, j.generation, baseline, r.at, r.in, r.out, r.status, r.problem, r.events[0], r.events[1], r.events[2], r.events[3])
 	return err
 }
 
@@ -184,7 +209,7 @@ func (s snmpEngine) pollDevice(ctx context.Context, id int64) error {
 	}
 	for len(jobs) > 0 {
 		oids := []string{uptime}
-		batch := jobs[:min(len(jobs), 4)]
+		batch := jobs[:min(len(jobs), 2)]
 		jobs = jobs[len(batch):]
 		for _, j := range batch {
 			oids = append(oids, j.oids()...)
