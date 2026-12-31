@@ -1,0 +1,31 @@
+[Unit]
+Description=BorstiMon Monitoring
+After=network.target postgresql.service
+Wants=postgresql.service
+
+[Service]
+Type=simple
+User=borstimon
+Group=borstimon
+WorkingDirectory=/usr/share/borstimon
+Environment=BORSTIMON_WEB=/usr/share/borstimon
+Environment=PATH=/usr/bin:/bin
+ExecStart=/usr/local/bin/borstimon
+Restart=on-failure
+RestartSec=10
+TimeoutStopSec=30
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+ProtectKernelModules=true
+RestrictSUIDSGID=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+LockPersonality=true
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

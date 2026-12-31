@@ -165,3 +165,16 @@ label input, label select { font-weight: 400 }
   .actions small { width: 100% }
 }
 .dot.emptyDevice { border: 1px solid #9cacc6 }
+.brand img { flex: none }
+#connection { margin-left: auto; font-size: 12px }
+#detail .metrics { width: fit-content; margin: 14px 0 24px }
+#detail .chart svg { color: var(--accent) }
+.dot.failed { background: #ff8296 }
+.dot.pending, .dot.stale { background: #adc0d6 }
+.badge.pending, .badge.stale { background: #ecf1f8; color: #405576 }
+.badge.failed, [role=alert]:not([hidden]), #problem:not(:empty) { background: #ffe6eb; color: #92253c }
+[role=alert]:not([hidden]), #problem:not(:empty) { padding: 10px 14px; border-radius: 8px; margin: 12px 0 }
+@media (max-width: 430px) {
+  #detail .metrics button { padding: 6px }
+  .chart { gap: 6px; font-size: 10px }
+}

@@ -1,0 +1,290 @@
+const get = id => document.getElementById(id)
+const modal = get('modal')
+const states = {
+  ok: 'OK', warn: 'Paketverlust', failed: 'Fehler', paused: 'Pausiert',
+  pending: 'Warte auf Messung', emptyDevice: 'Kein Sensor', stale: 'Veraltet'
+}
+const collapsed = new Set()
+let devices = []
+let selected = Number(location.hash.slice(1))
+let hours = 1
+let metric = 'avg'
+let generation = 0
+let loading = false
+
+function state(item) {
+  if (!item.interval) return 'emptyDevice'
+  if (item.paused) return 'paused'
+  if (!item.at) return 'pending'
+  if (item.stale) return 'stale'
+  if (item.problem) return 'failed'
+  return item.loss ? 'warn' : 'ok'
+}
+
+function format(value, unit) {
+  return value == null ? '—' : value.toLocaleString('de-DE', { maximumFractionDigits: 3 }) + ' ' + unit
+}
+
+async function request(path, method = 'GET', body) {
+  const response = await fetch('/api/devices' + path, {
+    method, signal: AbortSignal.timeout(15000),
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body)
+  })
+  if (!response.ok) throw new Error(await response.text())
+  if (response.status !== 204) return response.json()
+}
+
+function message(error, target = get('error')) {
+  target.hidden = !error
+  target.textContent = !error ? '' : error instanceof TypeError || error.name === 'TimeoutError' ? 'Der Monitoring-Server ist nicht erreichbar.' : error.message
+}
+
+function choose(id) {
+  selected = id
+  location.hash = String(id)
+  document.body.classList.remove('menu')
+  metric = 'avg'
+  refresh()
+}
+
+function renderTree() {
+  const tree = get('tree')
+  const query = get('search').value.toLowerCase().trim()
+  tree.replaceChildren()
+  const groups = new Map()
+  for (const item of devices) {
+    if (!`${item.address} ${item.name} ${item.group}`.toLowerCase().includes(query)) continue
+    if (!groups.has(item.group)) groups.set(item.group, [])
+    groups.get(item.group).push(item)
+  }
+  for (const [group, items] of groups) {
+    const open = !collapsed.has(group)
+    const heading = document.createElement('button')
+    heading.className = 'group'
+    heading.textContent = `${open ? '⌄' : '›'}  ${group}  (${items.length})`
+    heading.setAttribute('aria-expanded', open)
+    heading.onclick = () => {
+      if (open) collapsed.add(group)
+      else collapsed.delete(group)
+      renderTree()
+    }
+    tree.append(heading)
+    if (!open) continue
+    for (const item of items) {
+      const button = document.createElement('button')
+      const dot = document.createElement('i')
+      dot.className = 'dot ' + state(item)
+      button.title = item.address + ' · ' + states[state(item)]
+      button.setAttribute('aria-current', item.id === selected)
+      button.append(dot, item.name)
+      button.onclick = () => choose(item.id)
+      tree.append(button)
+    }
+  }
+  if (!groups.size) tree.textContent = devices.length ? 'Keine Treffer' : 'Keine Geräte'
+}
+
+function graph(data, interval) {
+  const end = Date.parse(data.now)
+  const span = hours * 3600000
+  const gap = Math.max(interval * 2.2, {1: 10, 24: 600, 168: 3600}[hours]) * 1000
+  const unit = metric === 'avg' ? 'ms' : '%'
+  const maximum = metric === 'loss' ? 100 : Math.max(.001, ...data.points.map(point => point.avg || 0)) * 1.1
+  const paths = []
+  let previous
+  for (const point of data.points) {
+    const value = point[metric]
+    if (value == null) {
+      previous = null
+      continue
+    }
+    const time = Date.parse(point.at)
+    const x = (1 - (end - time) / span) * 900
+    const y = 172 * (1 - value / maximum)
+    if (previous && time - previous.time <= gap) {
+      paths.push(`<path d="M${previous.x} ${previous.y}L${x} ${y}" stroke="currentColor" stroke-width="2" vector-effect="non-scaling-stroke"/>`)
+    }
+    const title = new Date(time).toLocaleString('de-DE') + ' · ' + format(value, unit)
+    paths.push(`<circle cx="${x}" cy="${y}" r="3" fill="currentColor"><title>${title}</title></circle>`)
+    previous = { x, y, time }
+  }
+  if (!paths.length) return '<div class="empty">Noch keine Messwerte für diesen Zeitraum.</div>'
+  const times = [1, .75, .5, .25, 0].map(part => {
+    const date = new Date(end - part * span)
+    const options = hours === 168 ? { day: '2-digit', month: '2-digit' } : { hour: '2-digit', minute: '2-digit' }
+    return '<span>' + date.toLocaleString('de-DE', options) + '</span>'
+  })
+  return `<div class="chart">
+    <div class="scale"><span>${format(maximum, unit)}</span><span>${format(maximum / 2, unit)}</span><span>0</span></div>
+    <svg viewBox="0 0 900 172" preserveAspectRatio="none" aria-label="Messverlauf">
+      <path d="M0 0H900 M0 86H900 M0 172H900" stroke="#dce4ef" stroke-dasharray="4 4"/>
+      ${paths.join('')}
+    </svg>
+    <div class="time">${times.join('')}</div></div>`
+}
+
+function render(item, data) {
+  get('path').textContent = item ? 'Geräte / ' + item.group : 'Geräte'
+  get('detail').hidden = !item
+  get('device').innerHTML = '<div><h1></h1><span></span></div><button class="primary" id="configure"></button>'
+  const title = get('device').querySelector('h1')
+  const configure = get('configure')
+  if (!item) {
+    title.textContent = 'Erstes Gerät anlegen'
+    get('device').querySelector('span').textContent = 'Für einen lokalen Test kannst du 127.0.0.1 verwenden.'
+    configure.textContent = '＋ Gerät hinzufügen'
+    configure.onclick = addDevice
+    return
+  }
+  title.textContent = item.name
+  get('device').querySelector('span').textContent = item.address
+  configure.textContent = item.interval ? 'Sensor bearbeiten' : '＋ Sensor hinzufügen'
+  configure.onclick = () => pingDialog(item)
+  if (!item.interval) {
+    get('detail').innerHTML = '<div class="empty"><h2>Noch keine Sensoren</h2>Füge einen Ping-Sensor hinzu.</div><div class="actions"><button id="removeDevice">Gerät löschen</button></div>'
+    get('removeDevice').onclick = () => {
+      if (confirm('Gerät löschen?')) action('/' + item.id, 'DELETE')
+    }
+    return
+  }
+  const status = state(item)
+  const last = item.at ? new Date(item.at).toLocaleString('de-DE') : 'ausstehend'
+  const fields = [['Mittelwert', item.avg], ['Minimum', item.min], ['Maximum', item.max], ['Paketverlust', item.loss]]
+  get('detail').innerHTML = `<div class="row"><div><small>ICMP · alle ${item.interval} s</small>
+    <h2>Ping <span class="badge ${status}">${states[status]}</span></h2></div>
+    <div class="ranges">${[1,24,168].map(value =>
+      `<button data-hours="${value}" aria-pressed="${hours === value}">${value === 168 ? '7 Tage' : value + ' Std.'}</button>`).join('')}</div></div>
+    <div class="legend">${fields.map(([name,value],index) =>
+      `<div><span>${name}</span><strong>${format(value,index === 3 ? '%' : 'ms')}</strong></div>`).join('')}</div>
+    <p id="problem"></p>
+    <div class="ranges metrics">
+      <button data-metric="avg" aria-pressed="${metric === 'avg'}">Antwortzeit</button>
+      <button data-metric="loss" aria-pressed="${metric === 'loss'}">Paketverlust</button></div>
+    ${graph(data,item.interval)}
+    <div class="actions"><small>Letzte Messung · ${last}</small>
+    <button id="now" ${item.paused || item.busy ? 'disabled' : ''}>${item.busy ? 'Misst …' : 'Jetzt prüfen'}</button>
+    <button id="pause">${item.paused ? 'Fortsetzen' : 'Pausieren'}</button>
+    <button id="remove">Sensor löschen</button></div>`
+  get('problem').textContent = item.problem || ''
+  document.querySelectorAll('[data-hours]').forEach(button => {
+    button.onclick = () => {
+      hours = Number(button.dataset.hours)
+      refresh()
+    }
+  })
+  document.querySelectorAll('[data-metric]').forEach(button => {
+    button.onclick = () => {
+      metric = button.dataset.metric
+      render(item, data)
+    }
+  })
+  get('now').onclick = () => {
+    get('now').disabled = true
+    action('/' + item.id + '/check', 'POST')
+  }
+  get('pause').onclick = () => action('/' + item.id + '/ping', 'PUT', {interval:item.interval, paused:!item.paused})
+  get('remove').onclick = () => {
+    if (confirm('Ping-Sensor und alle zugehörigen Messwerte unwiderruflich löschen?')) action('/' + item.id + '/ping', 'DELETE')
+  }
+}
+
+async function refresh() {
+  const current = ++generation
+  loading = true
+  try {
+    const items = await request('')
+    const item = items.find(row => row.id === selected) || items[0]
+    const data = item?.interval ? await request(`/${item.id}/history?hours=${hours}`) : null
+    if (current !== generation) return
+    devices = items
+    selected = item?.id
+    const focus = document.activeElement
+    renderTree()
+    render(item, data)
+    if (focus?.id && !focus.isConnected) get(focus.id)?.focus({ preventScroll: true })
+    if (get('connection').textContent.startsWith('Verbindung unterbrochen')) message(null)
+    get('connection').textContent = 'Verbunden · ' + new Date().toLocaleTimeString('de-DE')
+  } catch (error) {
+    if (current !== generation) return
+    get('connection').textContent = 'Verbindung unterbrochen · Anzeige veraltet'
+    message(error)
+  } finally {
+    if (current === generation) loading = false
+  }
+}
+
+async function action(path, method, body, after) {
+  const form = modal.open ? modal.querySelector('form') : null
+  if (form) form.querySelectorAll('button').forEach(button => button.disabled = true)
+  try {
+    const result = await request(path, method, body)
+    message(null)
+    if (form && form.isConnected && modal.open) modal.close()
+    if (after) after(result)
+  } catch (error) {
+    message(error, form?.isConnected && modal.open ? get('formError') : get('error'))
+    if (form) form.querySelectorAll('button').forEach(button => button.disabled = false)
+  }
+  await refresh()
+}
+
+function dialog(title, fields, submit) {
+  modal.innerHTML = `<div class="row"><h2 id="modalTitle"></h2>
+    <button id="close" aria-label="Schließen">×</button></div><form>${fields}<p id="formError" role="alert" hidden></p></form>`
+  get('modalTitle').textContent = title
+  get('close').onclick = () => modal.close()
+  modal.querySelector('form').onsubmit = event => {
+    event.preventDefault()
+    submit(new FormData(event.target), event.submitter?.value)
+  }
+  modal.showModal()
+  modal.querySelector('input,select').focus()
+}
+
+function addDevice() {
+  dialog('Gerät hinzufügen', `<label>Gerätename<input name="name" required maxlength="64" placeholder="Webserver 01"></label>
+    <label>IP-Adresse oder DNS-Name<input name="address" required maxlength="253" placeholder="127.0.0.1"></label>
+    <label>Gruppe<input name="group" list="groups" required maxlength="48" value="Server"></label>
+    <datalist id="groups"></datalist>
+    <div class="actions"><button value="save">Speichern</button>
+    <button value="add" class="primary">Speichern und Sensor hinzufügen</button></div>`,
+    (fields, next) => {
+      const body = Object.fromEntries(fields)
+      action('', 'POST', body, ({ id }) => {
+        get('search').value = ''
+        collapsed.delete(body.group.trim())
+        selected = id
+        location.hash = String(id)
+        document.body.classList.remove('menu')
+        if (next === 'add') pingDialog({ id, name: body.name })
+      })
+    })
+  for (const group of new Set(devices.map(item => item.group))) get('groups').append(new Option(group))
+}
+
+function pingDialog(item) {
+  dialog(item.name + ' · ' + (item.interval ? 'Sensor bearbeiten' : 'Sensor hinzufügen'),
+    `<label>Sensortyp<select><option>Ping (ICMP)</option></select></label>
+    <label>Abfrageintervall<select name="interval" id="interval">
+      <option value="30">30 Sekunden</option><option value="60">1 Minute</option>
+      <option value="300">5 Minuten</option></select></label>
+    <p>Jede Messung erfasst Antwortzeit und Paketverlust aus drei Paketen.</p>
+    <div class="actions"><button class="primary">${item.interval ? 'Speichern' : 'Ping hinzufügen'}</button></div>`,
+    fields => action('/' + item.id + '/ping', 'PUT', {interval:Number(fields.get('interval')), paused:!!item.paused}))
+  get('interval').value = item.interval || 60
+}
+
+get('search').oninput = () => { collapsed.clear(); renderTree() }
+get('addDevice').onclick = addDevice
+get('openMenu').onclick = () => document.body.classList.add('menu')
+get('closeMenu').onclick = () => document.body.classList.remove('menu')
+window.onhashchange = () => {
+  selected = Number(location.hash.slice(1))
+  refresh()
+}
+async function poll() {
+  if (!loading) await refresh()
+  setTimeout(poll, 4000)
+}
+poll()
