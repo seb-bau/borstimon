@@ -12,6 +12,11 @@ import (
 )
 
 const snmpSchema = `
+CREATE TABLE IF NOT EXISTS snmp_groups(
+ group_name varchar(48) PRIMARY KEY,
+ port integer NOT NULL CHECK(port BETWEEN 1 AND 65535),
+ secret bytea NOT NULL
+);
 CREATE TABLE IF NOT EXISTS snmp_devices(
  device_id bigint PRIMARY KEY REFERENCES devices ON DELETE CASCADE,
  port integer NOT NULL CHECK(port BETWEEN 1 AND 65535),
@@ -19,20 +24,36 @@ CREATE TABLE IF NOT EXISTS snmp_devices(
 );
 CREATE TABLE IF NOT EXISTS snmp_sensors(
  id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
- device_id bigint NOT NULL REFERENCES snmp_devices ON DELETE CASCADE,
- kind text NOT NULL CHECK(kind IN ('traffic','oid')),
+ device_id bigint NOT NULL REFERENCES devices ON DELETE CASCADE,
+ kind text NOT NULL,
  target text NOT NULL, label text NOT NULL, speed bigint NOT NULL DEFAULT 0,
  interval_s integer NOT NULL CHECK(interval_s IN (30,60,300)),
  paused boolean NOT NULL DEFAULT false, generation bigint NOT NULL DEFAULT 0,
  next_run timestamptz NOT NULL DEFAULT now(), busy_until timestamptz NOT NULL DEFAULT '-infinity',
  baseline jsonb, UNIQUE(device_id,kind,target)
 );
+DO $migration$
+BEGIN
+ IF EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='snmp_sensors'::regclass
+    AND confrelid='snmp_devices'::regclass AND conname='snmp_sensors_device_id_fkey') THEN
+  ALTER TABLE snmp_sensors DROP CONSTRAINT snmp_sensors_device_id_fkey,
+   ADD CONSTRAINT snmp_sensors_device_id_fkey FOREIGN KEY(device_id) REFERENCES devices ON DELETE CASCADE;
+ END IF;
+ IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='snmp_sensors'::regclass
+   AND conname='snmp_resource_kind') THEN
+  ALTER TABLE snmp_sensors DROP CONSTRAINT IF EXISTS snmp_sensors_kind_check,
+   ADD CONSTRAINT snmp_resource_kind CHECK(kind IN ('traffic','oid','cpu','ram','disk','uptime'));
+ END IF;
+END $migration$;
 CREATE TABLE IF NOT EXISTS snmp_samples(
  sensor_id bigint NOT NULL REFERENCES snmp_sensors ON DELETE CASCADE,
  measured_at timestamptz NOT NULL, incoming double precision, outgoing double precision,
  status integer, problem text NOT NULL, PRIMARY KEY(sensor_id,measured_at)
 );
 ALTER TABLE snmp_samples
+ ADD COLUMN IF NOT EXISTS capacity_bytes double precision,
+ ADD COLUMN IF NOT EXISTS used_bytes double precision,
+ ADD COLUMN IF NOT EXISTS processors integer,
  ADD COLUMN IF NOT EXISTS in_errors double precision,
  ADD COLUMN IF NOT EXISTS out_errors double precision,
  ADD COLUMN IF NOT EXISTS in_discards double precision,
@@ -49,12 +70,14 @@ type counters struct {
 }
 
 type reading struct {
-	events   [4]*float64
-	at       time.Time
-	in, out  *float64
-	status   int
-	problem  string
-	baseline *counters
+	capacity, used *float64
+	processors     *int
+	events         [4]*float64
+	at             time.Time
+	in, out        *float64
+	status         int
+	problem        string
+	baseline       *counters
 }
 
 type sensorJob struct {
@@ -170,8 +193,8 @@ func (s snmpEngine) save(ctx context.Context, j sensorJob, r reading) error {
  UPDATE snmp_sensors SET baseline=$3,busy_until='-infinity',
  next_run=CASE WHEN baseline IS NULL AND $3::jsonb IS NOT NULL THEN now()+interval '3 seconds' ELSE next_run END
  WHERE id=$1 AND generation=$2 AND NOT paused RETURNING id)
- INSERT INTO snmp_samples(sensor_id,measured_at,incoming,outgoing,status,problem,in_errors,out_errors,in_discards,out_discards)
- SELECT id,$4,$5,$6,$7,$8,$9,$10,$11,$12 FROM finished`, j.id, j.generation, baseline, r.at, r.in, r.out, r.status, r.problem, r.events[0], r.events[1], r.events[2], r.events[3])
+ INSERT INTO snmp_samples(sensor_id,measured_at,incoming,outgoing,status,problem,in_errors,out_errors,in_discards,out_discards,capacity_bytes,used_bytes,processors)
+ SELECT id,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15 FROM finished`, j.id, j.generation, baseline, r.at, r.in, r.out, r.status, r.problem, r.events[0], r.events[1], r.events[2], r.events[3], r.capacity, r.used, r.processors)
 	return err
 }
 
@@ -207,6 +230,21 @@ func (s snmpEngine) pollDevice(ctx context.Context, id int64) error {
 	if client != nil {
 		defer client.Close()
 	}
+	var batchJobs []sensorJob
+	for _, job := range jobs {
+		if job.kind == "traffic" || job.kind == "oid" {
+			batchJobs = append(batchJobs, job)
+			continue
+		}
+		sample := reading{at: time.Now(), problem: errRead.Error()}
+		if err == nil && network.Err() == nil {
+			sample = resourceSample(client, job)
+		}
+		if saveErr := s.save(ctx, job, sample); saveErr != nil {
+			return saveErr
+		}
+	}
+	jobs = batchJobs
 	for len(jobs) > 0 {
 		oids := []string{uptime}
 		batch := jobs[:min(len(jobs), 2)]

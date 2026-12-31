@@ -59,7 +59,10 @@ nav button {
   gap: 10px;
   overflow-wrap: anywhere;
 }
-nav .group { color: #a6b8cf; margin-top: 9px; font-size: 12px; white-space: pre-wrap }
+nav .groupBar { display: flex; align-items: center; margin-top: 9px }
+nav .groupBar [data-configured] { width: auto; font-size: 11px; color: #b4c3d6; padding: 8px }
+nav .groupBar [data-configured=true] { color: #4bd7ba }
+nav .group { color: #a6b8cf; font-size: 12px; white-space: pre-wrap }
 nav [aria-current=true] { color: white; background: #224550; box-shadow: inset 3px 0 #4bd7ba }
 nav small { margin-left: auto; color: #c2d0e0 }
 i { display: inline-block; flex: none; width: 8px; height: 8px; border-radius: 50% }

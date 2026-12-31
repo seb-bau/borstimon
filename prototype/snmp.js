@@ -31,15 +31,47 @@ function selectedSensor(device) {
   return items.find(item => (item.kind ? item.id : 'ping') === activeSensor) || items[0]
 }
 
+const resourceNames = {cpu:'CPU', ram:'Arbeitsspeicher', disk:'Festplatten', uptime:'Betriebszeit'}
+
+function bytes(value) {
+  if (value == null) return '—'
+  const scale = Math.min(5, Math.floor(Math.log2(Math.max(1,value)) / 10))
+  return format(value / 1024 ** scale, ['B','KiB','MiB','GiB','TiB','PiB'][scale])
+}
+
+function duration(value) {
+  if (value == null) return '—'
+  const days = Math.floor(value / 86400)
+  const clock = [3600,60,1].map((factor,index) =>
+    String(Math.floor(value / factor) % (index ? 60 : 24)).padStart(2,'0')).join(':')
+  return (days ? days + (days === 1 ? ' Tag ' : ' Tage ') : '') + clock
+}
+
+function resourceStats(item) {
+  const stat = (title, value) => `<div><span>${title}</span><strong>${value}</strong></div>`
+  if (item.kind === 'uptime') return stat('Betriebszeit',duration(item.incoming))
+  if (item.kind === 'cpu') return stat('CPU-Auslastung',format(item.incoming,'%')) +
+    (item.processors ? stat('Logische Prozessoren',item.processors) : '')
+  if (item.kind === 'disk' || item.kind === 'ram') {
+    const free = item.capacity == null || item.used == null ? null : item.capacity - item.used
+    return stat('Belegung',format(item.incoming,'%')) + stat('Belegt',bytes(item.used)) +
+      stat('Frei',bytes(free)) + stat('Gesamt',bytes(item.capacity))
+  }
+  return stat('Rohwert',format(item.incoming,''))
+}
+
 function sensorTitle(item) {
   if (!item.kind) return 'Ping'
+  if (item.kind === 'disk') return 'Festplatte · ' + item.label
+  if (item.kind === 'ram') return 'RAM · ' + item.label
+  if (resourceNames[item.kind]) return item.label
   return (item.kind === 'traffic' ? 'Traffic · ' : 'OID · ') + item.label
 }
 
 function renderSensors(device, selectedItem) {
   const tools = document.createElement('div')
   tools.className = 'tools'
-  const access = textElement('button', device.port ? 'SNMP-Zugang' : 'SNMP einrichten')
+  const access = textElement('button', device.ownAccess ? 'SNMP · Eigener Zugang' : device.port ? 'SNMP · Geerbt' : 'SNMP einrichten')
   access.onclick = () => credentials(device)
   const browse = textElement('button', 'SNMP-Browser')
   browse.onclick = () => withAccess(device, browserDialog)
@@ -55,11 +87,13 @@ function renderSensors(device, selectedItem) {
     row.className = 'sensor live-row'
     row.setAttribute('aria-pressed', item === selectedItem)
     const label = textElement('span', sensorTitle(item))
-    label.append(textElement('small', item.kind ? 'SNMPv2c · ' + (item.kind === 'traffic' ? 'Port ' : '') + item.target : 'ICMP'))
+    label.append(textElement('small', !item.kind ? 'ICMP' : 'SNMPv2c · ' +
+      (resourceNames[item.kind] || (item.kind === 'traffic' ? 'Port ' : '') + item.target)))
     const badge = textElement('span', states[status])
     badge.className = 'badge ' + status
     const value = item.kind === 'traffic' ? '↓ ' + bandwidth(item.incoming) + '  ↑ ' + bandwidth(item.outgoing)
-      : item.kind ? format(item.incoming,'') : format(item.avg,'ms')
+      : item.kind === 'uptime' ? duration(item.incoming)
+      : item.kind ? format(item.incoming,resourceNames[item.kind] ? '%' : '') : format(item.avg,'ms')
     row.append(label, badge, textElement('span', value), textElement('span', item.interval + ' s'))
     row.onclick = () => {
       activeSensor = item.kind ? item.id : 'ping'
@@ -75,6 +109,8 @@ function renderSensors(device, selectedItem) {
 function sensorPicker(device) {
   dialog('Sensor hinzufügen', `<div class="picker">
     <button type="button" id="pickPing">Ping · ICMP</button>
+    ${Object.entries(resourceNames).map(([kind,name]) =>
+      `<button type="button" data-resource="${kind}">SNMPv2c · ${name}</button>`).join('')}
     <button type="button" id="pickPorts">SNMPv2c · Schnittstellen und Traffic</button>
     <button type="button" id="pickOID">SNMPv2c · OID im Browser auswählen</button>
     </div>`, () => {})
@@ -83,6 +119,9 @@ function sensorPicker(device) {
     get('pickPing').textContent += ' (vorhanden)'
   }
   get('pickPing').onclick = () => pingDialog(device)
+  for (const button of modal.querySelectorAll('[data-resource]')) {
+    button.onclick = () => withAccess(device, item => resourceDialog(item,button.dataset.resource))
+  }
   get('pickPorts').onclick = () => withAccess(device, portDialog)
   get('pickOID').onclick = () => withAccess(device, browserDialog)
 }
@@ -92,17 +131,97 @@ function withAccess(device, next) {
   else credentials(device, next)
 }
 
-function credentials(device, next) {
-  dialog('SNMPv2c · ' + device.name, `
-    <label>UDP-Port<input type="number" name="port" min="1" max="65535" required value="${device.port || 161}"></label>
+function accessFields(port) {
+  return `<label>UDP-Port<input type="number" name="port" min="1" max="65535" required value="${port || 161}"></label>
     <label>Lese-Community<input type="password" name="community" required maxlength="255" autocomplete="off"></label>
-    <p>SNMPv2c überträgt die Community im Klartext. Verwende einen eigenen Lesezugang im Verwaltungsnetz.</p>
-    <div class="actions"><button class="primary">Prüfen und speichern</button></div>`, fields => {
+    <p>SNMPv2c überträgt die Community im Klartext. Verwende einen eigenen Lesezugang im Verwaltungsnetz.</p>`
+}
+
+function groupCredentials(group, after) {
+  const members = devices.filter(item => item.group === group)
+  const inherited = members.filter(item => !item.ownAccess)
+  const port = members[0].groupPort
+  dialog('SNMPv2c · Gruppe ' + group, `
+    <p>Der Zugang gilt für ${inherited.length} von ${members.length} Geräten und für neue Gruppenmitglieder.
+    Eigene Gerätezugänge bleiben erhalten.</p>
+    <label>Zugang testen an<select name="member" id="member"></select></label>
+    ${accessFields(port)}
+    <div class="actions"><button class="primary">Prüfen und für Gruppe speichern</button>
+    ${port ? '<button id="clearGroup" type="button">Gruppenzugang entfernen</button>' : ''}</div>`,
+    fields => action('/' + fields.get('member') + '/group-snmp', 'PUT',
+      {port:Number(fields.get('port')), community:fields.get('community')}, () => after?.(Number(fields.get('port')))))
+  for (const item of members) get('member').append(new Option(item.name + ' · ' + item.address,item.id))
+  get('member').value = (inherited.find(item => item.id === selected) || inherited[0] || members[0]).id
+  if (port) get('clearGroup').onclick = () => {
+    if (confirm('SNMP-Zugang der Gruppe „' + group + '“ entfernen?')) action('/' + get('member').value + '/group-snmp','DELETE')
+  }
+}
+
+function credentials(device, next) {
+  const path = '/' + device.id + '/snmp'
+  dialog('SNMPv2c · ' + device.name, `
+    <p id="accessInfo"></p>${accessFields(device.port)}
+    <div class="actions"><button class="primary">Prüfen und für Gerät speichern</button>
+    ${device.ownAccess ? `<button type="button" id="inherit">${device.groupPort ? 'Von Gruppe erben' : 'Zugang entfernen'}</button>` : ''}
+    <button type="button" id="manageGroup">Gruppenzugang bearbeiten</button></div>`, fields => {
     const port = Number(fields.get('port'))
-    action('/' + device.id + '/snmp', 'PUT', {port, community:fields.get('community')}, () => {
-      if (next) next({...device, port})
+    action(path, 'PUT', {port, community:fields.get('community')}, () => {
+      if (next) next({...device, port, ownAccess:true})
     })
   })
+  get('accessInfo').textContent = device.ownAccess ? 'Dieses Gerät verwendet einen eigenen Zugang.'
+    : device.groupPort ? 'Geerbt von „' + device.group + '“. Speichern überschreibt den Zugang für dieses Gerät.'
+    : 'Speichere einen eigenen Zugang oder richte ihn für die Gruppe ein.'
+  get('manageGroup').onclick = () => groupCredentials(device.group, port => {
+    if (next) next({...device, port, groupPort:port})
+  })
+  if (device.ownAccess) get('inherit').onclick = () => {
+    if (confirm(device.groupPort ? 'Eigenen Zugang löschen und den Gruppenzugang übernehmen?' : 'Eigenen Zugang entfernen?')) action(path,'DELETE')
+  }
+}
+
+async function resourceDialog(device, kind) {
+  dialog(resourceNames[kind] + ' · ' + device.name, `
+    <div class="results" id="resources">Messwerte werden abgefragt …</div>
+    ${intervalSelect}
+    <div class="actions"><button class="primary" id="saveResource" disabled>Sensor hinzufügen</button></div>`,
+    fields => createSensors(device,kind,fields.getAll('target'),fields))
+  const box = get('resources')
+  const save = get('saveResource')
+  try {
+    const choices = await request('/' + device.id + '/snmp/resources?kind=' + kind)
+    if (!box.isConnected || !modal.open) return
+    box.replaceChildren()
+    const update = () => {
+      const count = box.querySelectorAll(':checked').length
+      save.disabled = !count || count > 256
+      save.textContent = count > 256 ? 'Maximal 256 pro Auswahl' : count > 1 ? count + ' Sensoren hinzufügen' : 'Sensor hinzufügen'
+    }
+    for (const choice of choices) {
+      const row = document.createElement('label')
+      row.className = 'port'
+      const check = document.createElement('input')
+      check.type = 'checkbox'
+      check.name = 'target'
+      check.value = choice.Target
+      check.disabled = device.sensors.some(item => item.kind === kind && item.target === choice.Target)
+      check.checked = !check.disabled && choices.length === 1
+      check.onchange = update
+      row.append(check, textElement('span',choice.Name), textElement('span',choice.Capacity ? bytes(choice.Capacity) : ''),
+        textElement('span',check.disabled ? 'Vorhanden' : ''))
+      box.append(row)
+    }
+    if (kind === 'uptime' && choices[0].Name === 'SNMP-Laufzeit') {
+      box.append(textElement('p','Das Gerät meldet nur die Laufzeit des SNMP-Dienstes.'))
+    }
+    update()
+  } catch (error) {
+    if (!box.isConnected || !modal.open) return
+    const retry = textElement('button','Erneut abfragen')
+    retry.type = 'button'
+    retry.onclick = () => resourceDialog(device,kind)
+    box.replaceChildren(textElement('p',error.message),retry)
+  }
 }
 
 function createSensors(device, kind, targets, fields) {
@@ -246,8 +365,10 @@ function renderSNMP(device, item, data) {
   const portState = item.status === 1 ? 'Aktiv' : item.status === 2 ? 'Inaktiv' : 'Unbekannt'
   const views = {rate:'Traffic',usage:'Auslastung',errors:'Fehler',discards:'Verworfen'}
   const view = traffic ? trafficView : 'rate'
-  const unit = {usage:'%',errors:'Fehler/s',discards:'Pakete/s'}[view]
+  const uptimeHours = item.kind === 'uptime' && data.points.some(point => point.incoming >= 3600)
+  const unit = item.kind === 'uptime' ? (uptimeHours ? 'h' : 's') : resourceNames[item.kind] ? '%' : {usage:'%',errors:'Fehler/s',discards:'Pakete/s'}[view]
   const channels = row => {
+    if (uptimeHours) return [row.incoming == null ? null : row.incoming / 3600, null]
     if (view === 'errors') return [row.inErrors,row.outErrors]
     if (view === 'discards') return [row.inDiscards,row.outDiscards]
     if (view === 'usage') return [row.incoming,row.outgoing].map(value =>
@@ -266,7 +387,7 @@ function renderSNMP(device, item, data) {
     ${view === 'rate' ? `<div><span>Gesamt</span><strong>${bandwidth(total)}</strong></div>` : ''}
     <div><span>Port</span><strong>${portState}</strong></div>
     <div><span>Geschwindigkeit</span><strong>${bandwidth(item.speed || null)}</strong></div>`
-    : `<div><span>Rohwert</span><strong>${format(item.incoming,'')}</strong></div>`
+    : resourceStats(item)
   get('detail').innerHTML = `<div class="row"><div><small>SNMPv2c · alle ${item.interval} s</small>
     <h2><span id="sensorTitle"></span><span class="badge ${status}">${states[status]}</span></h2></div>
     <div class="ranges">${[1,24,168].map(value =>

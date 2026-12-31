@@ -71,7 +71,15 @@ function renderTree() {
       else collapsed.delete(group)
       renderTree()
     }
-    tree.append(heading)
+    const bar = document.createElement('div')
+    bar.className = 'groupBar'
+    const settings = textElement('button', 'SNMP')
+    settings.title = 'SNMP-Zugang · ' + group
+    settings.setAttribute('aria-label', settings.title)
+    settings.setAttribute('data-configured', Boolean(items[0].groupPort))
+    settings.onclick = () => groupCredentials(group)
+    bar.append(heading, settings)
+    tree.append(bar)
     if (!open) continue
     for (const item of items) {
       const button = document.createElement('button')
@@ -269,22 +277,30 @@ function addDevice() {
   dialog('Gerät hinzufügen', `<label>Gerätename<input name="name" required maxlength="64" placeholder="Webserver 01"></label>
     <label>IP-Adresse oder DNS-Name<input name="address" required maxlength="253" placeholder="127.0.0.1"></label>
     <label>Gruppe<input name="group" list="groups" required maxlength="48" value="Server"></label>
-    <datalist id="groups"></datalist>
+    <datalist id="groups"></datalist><small id="groupInfo"></small>
     <div class="actions"><button value="save">Speichern</button>
     <button value="add" class="primary">Speichern und Sensor hinzufügen</button></div>`,
     (fields, next) => {
       const body = Object.fromEntries(fields)
-      action('', 'POST', body, ({ id }) => {
+      action('', 'POST', body, ({ id, port }) => {
         get('search').value = ''
         collapsed.delete(body.group.trim())
         selected = id
         location.hash = String(id)
         document.body.classList.remove('menu')
         activeSensor = null
-        if (next === 'add') sensorPicker({ id, name: body.name, sensors: [] })
+        const device = { ...body, id, group: body.group.trim(), port, groupPort: port, sensors: [] }
+        if (!devices.some(item => item.id === id)) devices.push(device)
+        if (next === 'add') sensorPicker(device)
       })
     })
   for (const group of new Set(devices.map(item => item.group))) get('groups').append(new Option(group))
+  const input = modal.querySelector('[name=group]')
+  input.oninput = () => {
+    get('groupInfo').textContent = devices.some(item => item.group === input.value.trim() && item.groupPort)
+      ? 'Das Gerät übernimmt den SNMP-Zugang dieser Gruppe.' : ''
+  }
+  input.oninput()
 }
 
 function pingDialog(item) {
