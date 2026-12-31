@@ -1,0 +1,44 @@
+name: BorstiMon
+on: pull_request
+permissions:
+  contents: read
+jobs:
+  ubuntu:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Anwendung bauen
+        run: |
+          go version
+          go mod verify
+          go vet ./...
+          go build -o borstimon .
+          node --check prototype/live.js
+          node --test tests/model.test.cjs
+      - name: PostgreSQL und lokalen Ping testen
+        run: |
+          sudo systemctl start postgresql
+          sudo -u postgres createuser --createdb "$USER"
+          createdb borstimon_test
+          BORSTIMON_TEST_DSN="host=/var/run/postgresql dbname=borstimon_test sslmode=disable" BORSTIMON_TEST_PING=1 go test -race -v ./...
+      - name: Dienst installieren und erste Messung prüfen
+        run: |
+          sudo sh deploy/install.sh
+          sudo systemd-analyze verify /etc/systemd/system/borstimon.service
+          api=http://127.0.0.1:8787/api/devices
+          id=$(curl -fsS --json '{"name":"Lokal","group":"Test","address":"127.0.0.1"}' "$api" | jq -r .id)
+          curl -fsS -X PUT --json '{"interval":30}' "$api/$id/ping"
+          for attempt in {1..15}; do
+            if curl -fsS "$api" | jq -e '.[0] | .avg != null and .loss == 0'; then
+              sudo systemctl restart borstimon
+              curl --retry 5 --retry-connrefused -fsS "$api/$id/history?hours=1" | jq -e '.points[0].avg != null'
+              exit 0
+            fi
+            sleep 1
+          done
+          curl -fsS "$api"
+          sudo journalctl -u borstimon --no-pager
+          exit 1
