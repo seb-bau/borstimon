@@ -75,11 +75,13 @@ func TestAlertPipeline(t *testing.T) {
 	exec(schema)
 	key := make([]byte, 32)
 	app := routes(db, "prototype", key)
+	cookie := testAdmin(t, db)
 	service := sensorEngine{db, key}
 	ctx := context.Background()
 	call := func(method, path, body string, want int) string {
 		t.Helper()
 		req := httptest.NewRequest(method, "http://127.0.0.1:8787/api/"+path, strings.NewReader(body))
+		req.AddCookie(cookie)
 		req.Header.Set("Content-Type", "application/json")
 		w := httptest.NewRecorder()
 		app.ServeHTTP(w, req)

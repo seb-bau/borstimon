@@ -32,7 +32,8 @@ async function request(path, method = 'GET', body, base = '/api/devices') {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body)
   })
-  if (!response.ok) throw new Error(await response.text())
+  if (response.status === 401 && account) location.reload()
+  if (!response.ok) throw Object.assign(new Error(await response.text()), {status: response.status})
   if (response.status !== 204) return response.json()
 }
 
@@ -158,8 +159,8 @@ function render(device, data) {
   const title = get('device').querySelector('h1')
   const configure = get('configure')
   if (!device) {
-    title.textContent = 'Erstes Gerät anlegen'
-    get('device').querySelector('span').textContent = 'Für einen lokalen Test kannst du 127.0.0.1 verwenden.'
+    title.textContent = account.admin ? 'Erstes Gerät anlegen' : 'Noch keine Geräte'
+    get('device').querySelector('span').textContent = account.admin ? 'Für einen lokalen Test kannst du 127.0.0.1 verwenden.' : ''
     configure.textContent = '＋ Gerät hinzufügen'
     configure.onclick = addDevice
     return
@@ -173,6 +174,7 @@ function render(device, data) {
   if (device.maintenance) {
     const maintenance = alertButton('Wartung aktiv',() => openAlerts('windows','d:' + device.id))
     maintenance.className = 'maintenance'
+    maintenance.disabled = !account.admin
     title.after(maintenance)
   }
   if (!item) {
@@ -339,6 +341,7 @@ get('openAlerts').onclick = () => openAlerts()
 get('openMenu').onclick = () => document.body.classList.add('menu')
 get('closeMenu').onclick = () => document.body.classList.remove('menu')
 window.onhashchange = () => {
+  if (!account) return
   selected = Number(location.hash.slice(1))
   refresh()
 }
@@ -346,4 +349,4 @@ async function poll() {
   if (!loading) await refresh()
   setTimeout(poll, 4000)
 }
-poll()
+startSession()

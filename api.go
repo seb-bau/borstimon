@@ -74,7 +74,7 @@ func decode(w http.ResponseWriter, r *http.Request, target any) bool {
 
 func routes(db *sql.DB, web string, key []byte) http.Handler {
 	mux := http.NewServeMux()
-	for _, file := range []string{"live.html", "live.js", "snmp.js", "ssh.js", "https.js", "alerts.js", "style.css", "borstimon.webp"} {
+	for _, file := range []string{"live.html", "live.js", "accounts.js", "snmp.js", "ssh.js", "https.js", "alerts.js", "style.css", "borstimon.webp"} {
 		path := "/" + file
 		if file == "live.html" {
 			path = "/{$}"
@@ -207,6 +207,7 @@ func routes(db *sql.DB, web string, key []byte) http.Handler {
   DELETE FROM snmp_groups g USING removed WHERE g.group_name=removed.group_name
    AND NOT EXISTS (SELECT 1 FROM devices WHERE group_name=g.group_name AND id<>$1)
  ) SELECT * FROM removed`))
+	secured := protect(db, mux)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
@@ -227,6 +228,6 @@ func routes(db *sql.DB, web string, key []byte) http.Handler {
 				return
 			}
 		}
-		mux.ServeHTTP(w, r)
+		secured.ServeHTTP(w, r)
 	})
 }

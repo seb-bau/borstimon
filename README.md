@@ -20,7 +20,17 @@ sudo sh deploy/install.sh
 Der Installer legt bei Bedarf den Systembenutzer, die PostgreSQL-Rolle und die Datenbank `borstimon` an. Verwende diese Namen ausschließlich für BorstiMon. Das Skript installiert die Binärdatei unter `/usr/local/bin`, die Oberfläche unter `/usr/share/borstimon` und die Unit unter `/etc/systemd/system`. Es aktiviert den Autostart und prüft die lokale API. Die Anwendung legt ihre Tabellen beim ersten Start an. Für Updates den Build und die Installation erneut ausführen.
 
 **Zugriff**  
-BorstiMon hat noch keine Benutzeranmeldung. Die Anwendung lauscht ausschließlich auf [127.0.0.1:8787](http://127.0.0.1:8787). Alle lokalen Benutzer mit Zugriff auf diesen Port können Geräte und Messwerte verwalten. Für einen entfernten Server nutze auf dem Arbeitsplatz einen SSH-Tunnel und ersetze `benutzer@server` durch deinen SSH-Zugang.
+Lege nach der ersten Installation oder beim ersten Update mit Anmeldung ein Administratorkonto an. Wähle einen eigenen Namen und ein Passwort mit mindestens 12 Zeichen.
+
+```sh
+sudo -u borstimon /usr/local/bin/borstimon admin meinname
+```
+
+Der Befehl setzt bei einem bestehenden Konto das Passwort zurück, macht es zum Administrator und beendet seine Sitzungen. Bei weiteren Updates bleiben alle Konten erhalten. Es gibt kein Standardpasswort. Ohne Anmeldung sind nur die Anmeldeseite mit ihren statischen Dateien, die Sitzungsfunktionen und `GET /api/health` erreichbar.
+
+Unter **Benutzer** können Administratoren Konten anlegen, Rollen ändern, Passwörter zurücksetzen und andere Konten löschen. Lesekonten sehen alle Geräte, Sensoren, deren Konfiguration im Inventar und die Graphen. Aktive Abfragen, Alarmverwaltung und Änderungen an Geräten erfordern Administratorrechte. Jedes Konto kann sein eigenes Passwort ändern. Änderungen an einem Konto beenden dessen Sitzungen. Eine Sitzung gilt maximal zwölf Stunden.
+
+Die Anwendung lauscht ausschließlich auf [127.0.0.1:8787](http://127.0.0.1:8787). Für einen entfernten Server nutze auf dem Arbeitsplatz einen SSH-Tunnel und ersetze `benutzer@server` durch deinen SSH-Zugang.
 
 ```bash
 ssh -N -L 8787:127.0.0.1:8787 benutzer@server
@@ -28,7 +38,7 @@ ssh -N -L 8787:127.0.0.1:8787 benutzer@server
 
 ## Erste Messung
 
-1. Öffne [BorstiMon](http://127.0.0.1:8787) und wähle **Gerät hinzufügen**.
+1. Öffne [BorstiMon](http://127.0.0.1:8787) und melde dich an. Wähle **Gerät hinzufügen**.
 2. Trage als Namen „Monitoring-Server“ und als Adresse `127.0.0.1` ein.
 3. Wähle **Speichern und Sensor hinzufügen** und dann **Ping · ICMP → Ping hinzufügen**.
 4. Die erste Messung wird sofort eingeplant. Die Anzeige aktualisiert sich alle vier Sekunden. Über **Jetzt prüfen** kannst du eine weitere Messung anfordern.
@@ -151,9 +161,9 @@ Die erste Abfrage liefert den Zählerstand. Die zweite folgt nach etwa drei Seku
 
 ## Zugang und Sicherung
 
-SNMPv2c überträgt die Community unverschlüsselt. Verwende für jede Gruppe oder jedes Gerät einen Lesezugang im geschützten Verwaltungsnetz und beschränke ihn am Ziel auf die IP-Adresse von BorstiMon und die benötigten OIDs. BorstiMon verwendet nur Leseoperationen. Beschränke den API-Zugriff auf vertrauenswürdige Administratoren. Wer Geräte anlegen kann, kann die Gruppe wählen und damit SNMP-Anfragen mit ihrer Community an ein neues Ziel auslösen.
+SNMPv2c überträgt die Community unverschlüsselt. Verwende für jede Gruppe oder jedes Gerät einen Lesezugang im geschützten Verwaltungsnetz und beschränke ihn am Ziel auf die IP-Adresse von BorstiMon und die benötigten OIDs. BorstiMon verwendet nur Leseoperationen. Vergib Administratorrechte nur an vertrauenswürdige Personen. Wer Geräte anlegen kann, kann die Gruppe wählen und damit SNMP-Anfragen mit ihrer Community an ein neues Ziel auslösen.
 
-Bei systemd liegt der Schlüssel für die verschlüsselten Communities, SSH-Anmeldedaten und SMTP-Passwörter unter `/var/lib/borstimon/snmp.key`. Sichere ihn getrennt von der Datenbank. Beim Wiederherstellen müssen diese Datei und die Datenbank zusammenpassen. Ohne den Schlüssel musst du die Zugangsdaten erneut eingeben. Beschränke den lokalen API-Zugriff auf vertrauenswürdige Personen. Wer ihn hat, kann auch Hostschlüssel für neue Gruppengeräte bestätigen und damit Anmeldungen am gewählten Ziel auslösen. Im Entwicklungsbetrieb verwendet BorstiMon `.borstimon/snmp.key` im Arbeitsverzeichnis, sofern `STATE_DIRECTORY` nicht gesetzt ist.
+Bei systemd liegt der Schlüssel für die verschlüsselten Communities, SSH-Anmeldedaten und SMTP-Passwörter unter `/var/lib/borstimon/snmp.key`. Sichere ihn getrennt von der Datenbank. Beim Wiederherstellen müssen diese Datei und die Datenbank zusammenpassen. Ohne den Schlüssel musst du die Zugangsdaten erneut eingeben. Wer Administratorrechte hat, kann auch Hostschlüssel für neue Gruppengeräte bestätigen und damit Anmeldungen am gewählten Ziel auslösen. Im Entwicklungsbetrieb verwendet BorstiMon `.borstimon/snmp.key` im Arbeitsverzeichnis, sofern `STATE_DIRECTORY` nicht gesetzt ist.
 
 ## Betrieb und Diagnose
 

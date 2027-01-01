@@ -27,6 +27,7 @@ jobs:
           go vet ./...
           go build -o borstimon .
           node --check prototype/live.js
+          node --check prototype/accounts.js
           node --check prototype/snmp.js
           node --check prototype/ssh.js
           node --check prototype/https.js
@@ -42,18 +43,22 @@ jobs:
         run: |
           sudo sh deploy/install.sh
           sudo systemd-analyze verify /etc/systemd/system/borstimon.service
+          password=$(openssl rand -hex 24)
+          printf "%s\n" "$password" | sudo -u borstimon /usr/local/bin/borstimon admin ci-admin
+          umask 077
+          jq -nc --arg password "$password" '{username:"ci-admin",password:$password}' | curl -fsS -c "$RUNNER_TEMP/borstimon.cookies" --json @- http://127.0.0.1:8787/api/session
           api=http://127.0.0.1:8787/api/devices
-          id=$(curl -fsS --json '{"name":"Lokal","group":"Test","address":"127.0.0.1"}' "$api" | jq -r .id)
-          curl -fsS -X PUT --json '{"interval":30}' "$api/$id/ping"
+          id=$(curl -b "$RUNNER_TEMP/borstimon.cookies" -fsS --json '{"name":"Lokal","group":"Test","address":"127.0.0.1"}' "$api" | jq -r .id)
+          curl -b "$RUNNER_TEMP/borstimon.cookies" -fsS -X PUT --json '{"interval":30}' "$api/$id/ping"
           for attempt in {1..15}; do
-            if curl -fsS "$api" | jq -e '.[0] | .avg != null and .loss == 0'; then
+            if curl -b "$RUNNER_TEMP/borstimon.cookies" -fsS "$api" | jq -e '.[0] | .avg != null and .loss == 0'; then
               sudo systemctl restart borstimon
-              curl --retry 5 --retry-connrefused -fsS "$api/$id/history?hours=1" | jq -e '.points[0].avg != null'
+              curl -b "$RUNNER_TEMP/borstimon.cookies" --retry 5 --retry-connrefused -fsS "$api/$id/history?hours=1" | jq -e '.points[0].avg != null'
               exit 0
             fi
             sleep 1
           done
-          curl -fsS "$api"
+          curl -b "$RUNNER_TEMP/borstimon.cookies" -fsS "$api"
           sudo journalctl -u borstimon --no-pager
           exit 1
       - name: Linux-Sensoren mit OpenSSH und systemd prüfen

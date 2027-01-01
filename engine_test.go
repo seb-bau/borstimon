@@ -101,9 +101,11 @@ func TestPostgres(t *testing.T) {
 	execSQL(schema)
 	execSQL(schema)
 	handler := routes(db, "prototype", make([]byte, 32))
+	cookie := testAdmin(t, db)
 	call := func(method, path, body string, want int) string {
 		t.Helper()
 		req := httptest.NewRequest(method, "http://127.0.0.1:8787/api/devices"+path, strings.NewReader(body))
+		req.AddCookie(cookie)
 		req.Header.Set("Content-Type", "application/json")
 		w := httptest.NewRecorder()
 		handler.ServeHTTP(w, req)

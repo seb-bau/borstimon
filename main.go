@@ -42,6 +42,9 @@ func serve() error {
 	if _, err := db.ExecContext(ctx, schema); err != nil {
 		return fmt.Errorf("Datenbank: %w", err)
 	}
+	if len(os.Args) > 1 {
+		return adminCommand(db, os.Args[1:])
+	}
 	web := os.Getenv("BORSTIMON_WEB")
 	if web == "" {
 		web = "prototype"
