@@ -20,6 +20,13 @@ curl -b "$RUNNER_TEMP/borstimon.cookies" -fsS "$api" | jq -e --argjson first "$f
   (tostring | contains("borstimon-ci") | not)'
 curl -b "$RUNNER_TEMP/borstimon.cookies" -fsS "$device/snmp/ports" | jq -e 'any(.[]; .Name=="lo")'
 
+template=$(curl -b "$RUNNER_TEMP/borstimon.cookies" -fsS --json '{"name":"Traffic","sensors":[{"kind":"traffic","target":"lo","interval":60}]}' http://127.0.0.1:8787/api/templates | jq -er .id)
+payload=$(jq -nc --argjson template "$template" '{template:$template,revision:1,address:"127.0.0.1",group:"Systeme"}')
+curl -b "$RUNNER_TEMP/borstimon.cookies" -fsS --json "$payload" "$device/template" | jq -e '.added==1 and .issues==[]'
+curl -b "$RUNNER_TEMP/borstimon.cookies" -fsS --json "$payload" "$device/template" | jq -e '.existing==1 and .added==0'
+traffic=$(curl -b "$RUNNER_TEMP/borstimon.cookies" -fsS "$api" | jq -er --argjson id "$id" '.[] | select(.id==$id) | .sensors[] | select(.kind=="traffic" and .label=="lo") | .id')
+delete_entry "$device/sensors/$traffic"
+
 for kind in ram disk uptime cpu; do
   echo "Teste $kind"
   url="$device/snmp/resources?kind=$kind"

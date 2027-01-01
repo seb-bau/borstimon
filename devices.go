@@ -18,15 +18,19 @@ type deviceInput struct {
 	Dependency           *int64
 }
 
+func (input *deviceInput) normalize() bool {
+	input.Name = strings.TrimSpace(input.Name)
+	input.Address = strings.TrimSpace(input.Address)
+	input.Group = strings.TrimSpace(input.Group)
+	return validTarget(input.Address) && input.Name != "" && input.Group != "" && utf8.RuneCountInString(input.Name) <= 64 && utf8.RuneCountInString(input.Group) <= 48 && !strings.ContainsRune(input.Name+input.Group, 0)
+}
+
 func (s sensorEngine) saveDevice(w http.ResponseWriter, r *http.Request) {
 	var input deviceInput
 	if !decode(w, r, &input) {
 		return
 	}
-	input.Name = strings.TrimSpace(input.Name)
-	input.Address = strings.TrimSpace(input.Address)
-	input.Group = strings.TrimSpace(input.Group)
-	if !validTarget(input.Address) || input.Name == "" || input.Group == "" || utf8.RuneCountInString(input.Name) > 64 || utf8.RuneCountInString(input.Group) > 48 || strings.ContainsRune(input.Name+input.Group, 0) {
+	if !input.normalize() {
 		http.Error(w, "Bitte Namen, Gruppe und eine gültige IP-Adresse oder einen DNS-Namen angeben.", 400)
 		return
 	}

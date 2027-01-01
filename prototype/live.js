@@ -218,12 +218,14 @@ function sourceId(sensor) {
 
 function deviceDialog(device,clone = false) {
   const edit = device && !clone
+  let selectedTemplate
   const path = device ? '/' + device.id + (clone ? '/clone' : '') : ''
   dialog(clone ? 'Gerät klonen' : edit ? 'Gerät bearbeiten' : 'Gerät hinzufügen', `<label>Gerätename<input name="name" required maxlength="64" placeholder="Webserver 01"></label>
     <label>IP-Adresse oder DNS-Name<input name="address" required maxlength="253" placeholder="127.0.0.1"></label>
     <label>Gruppe<input name="group" list="groups" required maxlength="48" value="Server"></label>
     <small>Untergruppen mit / trennen, z. B. Büro/Server. Zugänge und Regeln gelten für die genaue Gruppe.</small>
     <datalist id="groups"></datalist><small id="groupInfo"></small>
+    ${device ? '' : '<label>Gerätevorlage<select id="templateChoice"><option value="0">Ohne Vorlage</option></select></label><div id="templateSummary"></div>'}
     <label>Abhängig von<select name="dependency" id="dependency"><option value="0">Keinem Sensor</option></select></label>
     <small>Fällt dieser Sensor aus, laufen die Messungen weiter. Folgealarme werden unterdrückt.</small>
     ${clone ? '<p>Alle Sensoren starten pausiert. Die Kopie erbt die Zugänge und Alarmregeln der Zielgruppe. Eigene Zugänge, SSH-Hostschlüssel und Messwerte werden nicht kopiert.</p>' : ''}
@@ -232,6 +234,7 @@ function deviceDialog(device,clone = false) {
     ${device ? '' : '<button value="add">Speichern und Sensor hinzufügen</button>'}</div>`,
     (fields, next) => {
       const body = Object.fromEntries(fields)
+      const template = selectedTemplate?.()
       body.dependency = Number(body.dependency)
       if (edit && body.address.trim() !== device.address &&
           !confirm('Adresse ändern? Eigene SNMP- und SSH-Zugänge sowie Hostschlüssel werden entfernt. Alle Sensoren außer Ping werden pausiert. Die Historie bleibt erhalten.')) return
@@ -245,11 +248,23 @@ function deviceDialog(device,clone = false) {
         readRoute()
         document.body.classList.remove('menu')
         activeSensor = null
-        const created = { ...body, id, group: body.group.trim(), port, groupPort: port, sshPort, sshGroupPort:sshPort, sensors: [] }
+        const created = { ...body, id, address:body.address.trim(), group: body.group.trim(), port, groupPort: port, sshPort, sshGroupPort:sshPort, sensors: [] }
         if (!devices.some(item => item.id === id)) devices.push(created)
-        if (next === 'add') sensorPicker(created)
+        if (template) runTemplate([created],template)
+        else if (next === 'add') sensorPicker(created)
       })
     })
+  if (!device) {
+    const menu = get('templateChoice')
+    templateAPI('/templates').then(templates => {
+      if (!menu.isConnected) return
+      selectedTemplate = templateMenu(templates,0,template => {
+        modal.querySelector('[value=add]').hidden = !!template
+      })
+    }).catch(error => {
+      if (menu.isConnected) message(error,get('formError'))
+    })
+  }
   for (const parent of devices) {
     if (edit && parent.id === device.id) continue
     for (const sensor of sensorList(parent)) {
@@ -302,6 +317,7 @@ window.onhashchange = () => {
 }
 async function poll() {
   if (!loading) await refresh()
+  if (account?.admin && !document.hidden && !get('inventoryTools').hidden) updateDiscoveryCount()
   setTimeout(poll, 4000)
 }
 for (const el of document.querySelectorAll('[data-icon]')) el.prepend(icon(el.dataset.icon))
