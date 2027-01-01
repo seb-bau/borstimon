@@ -12,7 +12,7 @@ Die folgenden Befehle setzen eine lokale PostgreSQL-Standardinstallation mit Pee
 
 ```bash
 sudo apt update
-sudo apt install golang-go postgresql iputils-ping curl ca-certificates
+sudo apt install golang-go postgresql iputils-ping iproute2 curl ca-certificates
 GOTOOLCHAIN=auto go build -o borstimon .
 sudo sh deploy/install.sh
 ```
@@ -80,6 +80,51 @@ Beim Start legt der Dienst die Tabellen `ping_archive` und `snmp_archive` in Pos
 Die Verdichtung läuft im Hintergrund beim Start und danach im Minutentakt. Bei Rückstand folgen kleinere Verarbeitungsschritte direkt aufeinander. Der Dienst verarbeitet nur abgeschlossene Zeitabschnitte und schreibt die Zusammenfassung in derselben Datenbanktransaktion, in der er die Ausgangsdaten entfernt. Bei Fehlern bleiben die Ausgangsdaten erhalten. Das Dienstprotokoll meldet Fehler unter `Archivierung`. Die Anzeige liest auch noch nicht verdichtete Werte. Speichere bei der Sicherung die gesamte PostgreSQL-Datenbank einschließlich der Archivtabellen.
 
 Pausieren erhält die Historie innerhalb der Aufbewahrungsfristen. Beim Löschen eines Geräts oder Sensors werden auch dessen Archivwerte entfernt.
+
+## Automatische Geräteerkennung
+
+Auf **Dashboard** und **Geräte** sehen Administratoren an **Geräte erkennen**, wie viele neue Adressen vorliegen. Solange eine dieser Ansichten sichtbar ist, aktualisiert BorstiMon die Zahl etwa einmal pro Minute. Beim Öffnen des Dialogs liest der Server die Quellen erneut ein.
+
+1. Lass den Netzfilter leer oder grenze die Liste beispielsweise auf `192.168.10.0/24` ein und wähle **Neu einlesen**. Das erneute Einlesen setzt die Auswahl zurück.
+2. Prüfe IP-Adresse, MAC-Adresse und vorgeschlagenen Namen. Markiere einzelne Geräte oder alle auswählbaren Treffer. Namen lassen sich direkt ändern.
+3. Wähle die Zielgruppe und eine Vorlage. **Erreichbarkeit** startet Ping alle 60 Sekunden. **Ohne Sensoren** legt nur Geräte an. Prüfe gerade bei DHCP-Adressen, welche Geräte die Zugänge und Alarmregeln der Gruppe erhalten sollen.
+4. Mit **Auswahl übernehmen** speicherst du die Geräte. Im Ergebnis öffnet der Gerätename direkt die Detailansicht.
+
+Die Erkennung arbeitet passiv. Sie liest über `iproute2` die IPv4-Nachbartabelle des Linux-Servers und optional eine lokale dnsmasq-Lease-Datei. Sie sendet keine Suchpakete oder Zugangsdaten. Ein Eintrag kann veraltet sein. Geräte ohne Eintrag bleiben unsichtbar, insbesondere hinter Routern. Ein Netzfilter durchsucht nur die erfassten Einträge. Die Liste zeigt bis zu 1.000 private IPv4-Adressen je Filter. Voraussetzung für die Nachbartabelle ist ein lesbarer Netlink-Zugang, wie ihn die mitgelieferte systemd-Unit erlaubt.
+
+BorstiMon gleicht numerische IP-Adressen ab. Geräte mit DNS-Namen werden nicht aufgelöst. Widersprüchliche MAC-Adressen sperren die Auswahl. Beim Import prüft der Server die Zuordnung erneut und überspringt vorhandene IP-Adressen. Die Zuordnung ist eine Momentaufnahme. Bei wechselnden DHCP-Adressen empfehlen sich Reservierungen.
+
+### DHCP optional einbinden
+
+Stelle dem Dienstkonto `borstimon` eine lesbare, regelmäßig aktualisierte dnsmasq-Lease-Datei bis 8 MiB bereit. Die ersten vier Spalten enthalten Ablaufzeit als Unix-Zeit oder 0, MAC-Adresse, IPv4-Adresse und Hostname. Abgelaufene Einträge werden übersprungen. Ergänze mit `sudo systemctl edit borstimon` einen eigenen Abschnitt für den tatsächlichen Pfad.
+
+```ini
+[Service]
+Environment=BORSTIMON_DHCP_LEASES=/var/lib/borstimon/dnsmasq.leases
+```
+
+Starte anschließend den Dienst mit `sudo systemctl restart borstimon` neu. Ohne diese Einstellung genügt die Nachbartabelle.
+
+## Gerätevorlagen
+
+Wähle beim Anlegen eines Geräts direkt eine Vorlage oder öffne **Vorlagen** auf dem Dashboard. Dort kannst du Geräte nach Gruppe, Adresse oder Namen filtern und mehrere gemeinsam auswählen. Beim Filtern bleiben gesetzte Häkchen erhalten. Prüfe vor dem Start die Gesamtzahl. Über **… → Vorlage anwenden** ist das aktuelle Gerät vorausgewählt.
+
+| Vorlage | Enthaltene Sensoren |
+| --- | --- |
+| Erreichbarkeit | Ping |
+| Netzwerkgerät · SNMP | Ping und Betriebszeit |
+| Server · SNMP | Ping, Betriebszeit, CPU und RAM |
+| Linux · SSH | Ping, CPU, RAM und Festplatte `/` |
+| Webserver · HTTPS | Ping und Zertifikat auf Port 443 mit 30 und 7 Tagen Restlaufzeit als Schwellen |
+
+**Neue Vorlage** öffnet die Sensorauswahl. Die fünf Standardvorlagen kannst du als Kopie anpassen. Über **… → Als Vorlage speichern** übernimmst du ausgewählte Sensoren eines Geräts samt Intervallen. Pausierte Sensoren sind zunächst abgewählt. Prüfe übernommene HTTPS-Pfade und erwartete Inhalte auf vertrauliche Daten. Vorlagen enthalten weder Anmeldedaten noch Hostschlüssel, Messwerte, Abhängigkeiten oder Alarmregeln.
+
+- SNMP nutzt den wirksamen Zugang des Zielgeräts. Schnittstellen und Speicher werden über den exakten Namen am Ziel neu zugeordnet. Bei der allgemeinen RAM-Vorlage muss genau ein RAM-Eintrag vorhanden sein. Fehlende oder mehrdeutige Ziele erscheinen als Hinweis. Prüfe den Zugang und wende die Vorlage bei Bedarf erneut an.
+- SSH übernimmt Dienstnamen und Einhängepunkte wörtlich. Ohne bestätigten Hostschlüssel für den wirksamen Zugang starten die Sensoren pausiert. Prüfe den Schlüssel am Gerät und setze die Sensoren danach fort. Ob der Dienst oder das Laufwerk vorhanden ist, zeigt die erste Messung.
+- HTTPS übernimmt standardmäßig die Zieladresse. Explizit abweichende virtuelle Hostnamen bleiben erhalten.
+
+Eine Vorlage ergänzt nur fehlende Sensoren. Bestehende Intervalle, Pausen und Messwerte bleiben erhalten. Änderungen an Vorlagen betreffen künftige Anwendungen. Das Löschen einer Vorlage entfernt keine Sensoren. Geräte werden vor dem Anwenden gespeichert. Halte den Dialog bis zum Abschluss offen. **Anhalten** beendet die Verarbeitung nach den laufenden Geräten. Bereits angelegte Geräte und Sensoren bleiben gespeichert. Du kannst dieselbe Vorlage anschließend erneut anwenden.
+
 
 ## Geräte verwalten
 

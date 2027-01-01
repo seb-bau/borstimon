@@ -17,7 +17,7 @@ jobs:
       - name: Systempakete und lokalen SNMP-Testdienst bereitstellen
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends postgresql iputils-ping snmpd openssh-server
+          sudo apt-get install -y --no-install-recommends postgresql iputils-ping iproute2 snmpd openssh-server
           cat /etc/os-release
           psql --version
       - name: Anwendung bauen
@@ -29,6 +29,7 @@ jobs:
           node --check prototype/live.js
           node --check prototype/history.js
           node --check prototype/dashboard.js
+          node --check prototype/discovery.js
           node --check prototype/accounts.js
           node --check prototype/snmp.js
           node --check prototype/ssh.js
@@ -49,6 +50,8 @@ jobs:
           printf "%s\n" "$password" | sudo -u borstimon /usr/local/bin/borstimon admin ci-admin
           umask 077
           jq -nc --arg password "$password" '{username:"ci-admin",password:$password}' | curl -fsS -c "$RUNNER_TEMP/borstimon.cookies" --json @- http://127.0.0.1:8787/api/session
+          curl -b "$RUNNER_TEMP/borstimon.cookies" -fsS http://127.0.0.1:8787/api/discovery | jq -e '(.warnings | length)==0 and (.items | type)=="array"'
+          curl -fsS http://127.0.0.1:8787/discovery.js >/dev/null
           api=http://127.0.0.1:8787/api/devices
           id=$(curl -b "$RUNNER_TEMP/borstimon.cookies" -fsS --json '{"name":"Lokal","group":"Test","address":"127.0.0.1"}' "$api" | jq -r .id)
           curl -b "$RUNNER_TEMP/borstimon.cookies" -fsS -X PUT --json '{"interval":30}' "$api/$id/ping"

@@ -17,7 +17,7 @@ body.dark {
   --positive:#64e3bb; --negative:#ff99ac; --caution:#ffd07a;
   --good-bg:#103d39; --bad-bg:#4c2335; --warn-bg:#47361e
 }
-[hidden],.signedOut > :is(aside,main),body:not(.signedOut) > #login,.viewer :is(#manage,#addDevice,#openAlerts,#device .tools,#detail .actions button) { display:none !important }
+[hidden],.signedOut > :is(aside,main),body:not(.signedOut) > #login,.viewer :is(#manage,#inventoryTools,#addDevice,#openAlerts,#device .tools,#detail .actions button) { display:none !important }
 .mobile,#shade { display:none }
 h1,h2,h3,p { margin:0 }
 h1 { font-size:clamp(25px,2.2vw,32px); line-height:1.26; letter-spacing:-.04em }
@@ -392,3 +392,43 @@ form > small:not(:empty) { margin:-9px 0 16px }
   .historyCaption { padding:6px; gap:5px }
   .time span:nth-child(even) { display:none }
 }
+
+#inventoryTools { gap:8px }
+#inventoryTools button:not(.primary) { border-color:var(--line) }
+.batchScroll { max-height:34dvh; overflow:auto; overscroll-behavior:contain }
+.batchHeader,.batchRow,.batchReport { display:flex; align-items:center; gap:14px; justify-content:space-between }
+.batchHeader { margin-top:14px; background:var(--bg); padding:0 12px; border-radius:9px }
+.batchRow,.batchReport { padding:9px 12px; border-bottom:1px solid var(--line) }
+.batchRow:has(:checked) { background:var(--soft) }
+.batchRow .check,.batchHeader .check { border:none; min-width:0; flex:1 }
+.batchRow .check { padding:4px 0 }
+.batchRow .check input { flex:none }
+.batchRow > input,.batchRow > small { width:38% }
+.batchRow > select { width:156px }
+.batchRow > :is(input,select) { padding:7px 10px; font-size:13px }
+.batchReport a { font-weight:600; color:var(--accent); flex:1 }
+.batchReport small { width:55% }
+.batchWarning,#discoveryInfo { color:var(--caution) }
+#discoveryInfo:not(:empty),.batchEmpty { padding:12px 0; font-size:13px }
+.batchFields { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; margin-top:16px }
+.batchFields label { min-width:0; margin-bottom:0 }
+.templateBar select,.specTools select { flex:1 1 190px }
+.specTools { margin:16px 0 }
+.specTags { display:flex; flex-wrap:wrap; gap:6px; margin:12px 0 8px }
+.specTags span { border-radius:6px; padding:4px 8px; background:var(--soft); color:var(--accent); font-size:12px; font-weight:550 }
+#templateSummary small { display:block; margin-top:5px }
+#templateDelete { color:var(--negative); margin-right:auto }
+#jobProgress { width:100%; height:12px; accent-color:var(--primary); margin-bottom:8px }
+@media (max-width:620px) {
+  #inventoryTools { gap:5px }
+  #inventoryTools button { font-size:12px; padding:9px 10px }
+  .batchFields { grid-template-columns:minmax(0,1fr) }
+  .batchRow,.batchReport,.batchHeader { flex-wrap:wrap; gap:6px; padding:8px }
+  .batchRow .check,.batchHeader .check { flex-basis:100% }
+  .batchRow > :is(input,small,select),.batchReport small { width:100% }
+  .batchHeader .check { padding:0 }
+  .batchScroll { max-height:30dvh }
+  .tools.templateBar select { flex-basis:100% }
+}
+#discoveryCount { background:var(--soft); color:var(--accent); padding:2px 6px; border-radius:12px; font-size:11px }
+#templateSummary:not(:empty) { margin-bottom:16px }
