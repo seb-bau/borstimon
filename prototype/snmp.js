@@ -94,7 +94,7 @@ function renderSensors(device, selectedItem) {
     const label = textElement('span', sensorTitle(item))
     label.append(textElement('small', !item.kind ? 'ICMP' : webNames[item.kind] ? 'HTTPS' : linuxNames[item.kind] ? 'SSH · ' + linuxNames[item.kind] : 'SNMPv2c · ' +
       (resourceNames[item.kind] || (item.kind === 'traffic' ? 'Port ' : '') + item.target)))
-    const badge = textElement('span', !item.kind && status === 'warn' ? 'Paketverlust' : states[status])
+    const badge = textElement('span', !item.kind && item.loss && status === 'warn' ? 'Paketverlust' : states[status])
     badge.className = 'badge ' + status
     const value = item.kind === 'traffic' ? '↓ ' + bandwidth(item.incoming) + '  ↑ ' + bandwidth(item.outgoing)
       : webUnits[item.kind] ? format(item.incoming,webUnits[item.kind])

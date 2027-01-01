@@ -17,17 +17,17 @@ function state(item) {
   if (item.paused) return 'paused'
   if (!item.at) return 'pending'
   if (item.stale) return 'stale'
-  if (item.problem || item.status === 2 || (item.kind === 'ssh_service' && item.status !== 1)) return 'failed'
+  if (item.alarm === 2 || item.problem || item.status === 2 || (item.kind === 'ssh_service' && item.status !== 1)) return 'failed'
   if (item.kind && item.incoming == null) return 'pending'
-  return item.loss || item.webResult?.warning ? 'warn' : 'ok'
+  return item.alarm === 1 || item.loss || item.webResult?.warning ? 'warn' : 'ok'
 }
 
 function format(value, unit) {
   return value == null ? '—' : value.toLocaleString('de-DE', { maximumFractionDigits: 3 }) + ' ' + unit
 }
 
-async function request(path, method = 'GET', body) {
-  const response = await fetch('/api/devices' + path, {
+async function request(path, method = 'GET', body, base = '/api/devices') {
+  const response = await fetch(base + path, {
     method, signal: AbortSignal.timeout(15000),
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body)
@@ -79,6 +79,11 @@ function renderTree() {
     settings.setAttribute('data-configured', Boolean(items[0].groupPort))
     settings.onclick = () => groupCredentials(group)
     bar.append(heading, settings, sshGroupButton(group,items[0].sshGroupPort))
+    const alarms = alertButton('Alarme',() => openAlerts('rules','g:' + group))
+    alarms.title = 'Alarmregeln · ' + group
+    alarms.setAttribute('aria-label',alarms.title)
+    alarms.className = 'groupAlarms'
+    bar.append(alarms)
     tree.append(bar)
     if (!open) continue
     for (const item of items) {
@@ -164,6 +169,12 @@ function render(device, data) {
   configure.textContent = '＋ Sensor hinzufügen'
   configure.onclick = () => sensorPicker(device)
   renderSensors(device, item)
+  get('device').querySelector('.tools').insertBefore(alertButton('Alarmregeln',() => openAlerts('rules','d:' + device.id)),configure)
+  if (device.maintenance) {
+    const maintenance = alertButton('Wartung aktiv',() => openAlerts('windows','d:' + device.id))
+    maintenance.className = 'maintenance'
+    title.after(maintenance)
+  }
   if (!item) {
     get('detail').innerHTML = '<div class="empty"><h2>Noch keine Sensoren</h2>Wähle Ping, SNMP, SSH oder HTTPS aus.</div><div class="actions"><button id="removeDevice">Gerät löschen</button></div>'
     get('removeDevice').onclick = () => {
@@ -179,7 +190,7 @@ function render(device, data) {
   const last = item.at ? new Date(item.at).toLocaleString('de-DE') : 'ausstehend'
   const fields = [['Mittelwert', item.avg], ['Minimum', item.min], ['Maximum', item.max], ['Paketverlust', item.loss]]
   get('detail').innerHTML = `<div class="row"><div><small>ICMP · alle ${item.interval} s</small>
-    <h2>Ping <span class="badge ${status}">${status === 'warn' ? 'Paketverlust' : states[status]}</span></h2></div>
+    <h2>Ping <span class="badge ${status}">${status === 'warn' && item.loss ? 'Paketverlust' : states[status]}</span></h2></div>
     <div class="ranges">${[1,24,168].map(value =>
       `<button data-hours="${value}" aria-pressed="${hours === value}">${value === 168 ? '7 Tage' : value + ' Std.'}</button>`).join('')}</div></div>
     <div class="legend">${fields.map(([name,value],index) =>
@@ -228,6 +239,9 @@ async function refresh() {
     const data = sensor ? await request(`/${item.id}/history?hours=${hours}${suffix}`) : null
     if (current !== generation) return
     devices = items
+    const count = items.flatMap(sensorList).filter(item => item.alarm && !item.paused).length
+    get('openAlerts').textContent = count ? 'Alarme · ' + count : 'Alarme'
+    get('openAlerts').classList.toggle('hasAlerts',count > 0)
     selected = item?.id
     const focus = document.activeElement
     renderTree()
@@ -321,6 +335,7 @@ modal.addEventListener('close', () => {
 })
 get('search').oninput = () => { collapsed.clear(); renderTree() }
 get('addDevice').onclick = addDevice
+get('openAlerts').onclick = () => openAlerts()
 get('openMenu').onclick = () => document.body.classList.add('menu')
 get('closeMenu').onclick = () => document.body.classList.remove('menu')
 window.onhashchange = () => {

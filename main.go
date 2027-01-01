@@ -61,6 +61,11 @@ func serve() error {
 	}()
 	sensorsDone := make(chan struct{})
 	go func() { defer close(sensorsDone); sensorEngine{db, key}.run(ctx) }()
+	alerts := sensorEngine{db, key}
+	alertsDone := make(chan struct{})
+	mailDone := make(chan struct{})
+	go func() { defer close(alertsDone); alerts.runAlerts(ctx) }()
+	go func() { defer close(mailDone); alerts.runMail(ctx) }()
 	failed := make(chan error, 1)
 	go func() {
 		log.Printf("BorstiMon läuft auf http://%s", server.Addr)
@@ -76,6 +81,8 @@ func serve() error {
 	}
 	<-done
 	<-sensorsDone
+	<-alertsDone
+	<-mailDone
 	if errors.Is(err, http.ErrServerClosed) {
 		return nil
 	}
