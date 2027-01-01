@@ -18,6 +18,7 @@ async function startSession() {
   get('logout').onclick = async () => {
     try {
       await request('/session','DELETE',undefined,'/api')
+      history.replaceState(null,'',location.pathname)
       location.reload()
     } catch (error) {
       message(error)
@@ -29,7 +30,8 @@ async function startSession() {
     showInventory(await request('/session','GET',undefined,'/api'))
   } catch (error) {
     if (error.status !== 401) message(error,get('loginError'))
-    get('username').focus()
+    get('signIn').disabled = false
+    if (document.activeElement === document.body) get('username').focus()
   }
 }
 
@@ -37,7 +39,7 @@ function showInventory(session) {
   account = session
   document.body.classList.toggle('viewer',!account.admin)
   document.body.classList.remove('signedOut')
-  get('identity').textContent = account.username + (account.admin ? ' · Administrator' : ' · Leserechte')
+  startDashboard()
   poll()
 }
 

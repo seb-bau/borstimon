@@ -73,46 +73,6 @@ function sensorTitle(item) {
   return (item.kind === 'traffic' ? 'Traffic · ' : 'OID · ') + item.label
 }
 
-function renderSensors(device, selectedItem) {
-  const tools = document.createElement('div')
-  tools.className = 'tools'
-  const access = textElement('button', device.ownAccess ? 'SNMP · Eigener Zugang' : device.port ? 'SNMP · Geerbt' : 'SNMP einrichten')
-  access.onclick = () => credentials(device)
-  const browse = textElement('button', 'SNMP-Browser')
-  browse.onclick = () => withAccess(device, browserDialog)
-  tools.append(access, browse, sshButton(device), get('configure'))
-  get('device').append(tools)
-  const items = sensorList(device)
-  const list = get('list')
-  list.hidden = !items.length
-  list.replaceChildren(textElement('h2', `Sensoren (${items.length})`))
-  for (const item of items) {
-    const row = document.createElement('button')
-    const status = state(item)
-    row.className = 'sensor live-row'
-    row.setAttribute('aria-pressed', item === selectedItem)
-    const label = textElement('span', sensorTitle(item))
-    label.append(textElement('small', !item.kind ? 'ICMP' : webNames[item.kind] ? 'HTTPS' : linuxNames[item.kind] ? 'SSH · ' + linuxNames[item.kind] : 'SNMPv2c · ' +
-      (resourceNames[item.kind] || (item.kind === 'traffic' ? 'Port ' : '') + item.target)))
-    const badge = textElement('span', !item.kind && item.loss && status === 'warn' ? 'Paketverlust' : states[status])
-    badge.className = 'badge ' + status
-    const value = item.kind === 'traffic' ? '↓ ' + bandwidth(item.incoming) + '  ↑ ' + bandwidth(item.outgoing)
-      : webUnits[item.kind] ? format(item.incoming,webUnits[item.kind])
-      : item.kind === 'uptime' ? duration(item.incoming)
-      : item.kind === 'ssh_service' ? serviceStates[item.status] || '—'
-      : item.kind ? format(item.incoming,resourceNames[item.kind] || linuxNames[item.kind] ? '%' : '') : format(item.avg,'ms')
-    row.append(label, badge, textElement('span', value), textElement('span', item.interval + ' s'))
-    row.onclick = () => {
-      activeSensor = item.kind ? item.id : 'ping'
-      trafficView = 'rate'
-      metric = 'avg'
-      refresh()
-      get('device').scrollIntoView()
-    }
-    list.append(row)
-  }
-}
-
 function sensorPicker(device) {
   dialog('Sensor hinzufügen', `<div class="picker">
     <button type="button" id="pickPing">Ping · ICMP</button>

@@ -28,13 +28,23 @@ sudo -u borstimon /usr/local/bin/borstimon admin meinname
 
 Der Befehl setzt bei einem bestehenden Konto das Passwort zurück, macht es zum Administrator und beendet seine Sitzungen. Bei weiteren Updates bleiben alle Konten erhalten. Es gibt kein Standardpasswort. Ohne Anmeldung sind nur die Anmeldeseite mit ihren statischen Dateien, die Sitzungsfunktionen und `GET /api/health` erreichbar.
 
-Unter **Benutzer** können Administratoren Konten anlegen, Rollen ändern, Passwörter zurücksetzen und andere Konten löschen. Lesekonten sehen alle Geräte, Sensoren, deren Konfiguration im Inventar und die Graphen. Aktive Abfragen, Alarmverwaltung und Änderungen an Geräten erfordern Administratorrechte. Jedes Konto kann sein eigenes Passwort ändern. Änderungen an einem Konto beenden dessen Sitzungen. Eine Sitzung gilt maximal zwölf Stunden.
+Unten im Seitenmenü unter **Profil → Benutzer verwalten** können Administratoren Konten anlegen, Rollen ändern, Passwörter zurücksetzen und andere Konten löschen. Lesekonten sehen alle Geräte, Sensoren, deren Konfiguration im Inventar und die Graphen. Aktive Abfragen, Alarmverwaltung und Änderungen an Geräten erfordern Administratorrechte. Jedes Konto kann sein eigenes Passwort ändern. Änderungen an einem Konto beenden dessen Sitzungen. Eine Sitzung gilt maximal zwölf Stunden.
 
 Die Anwendung lauscht ausschließlich auf [127.0.0.1:8787](http://127.0.0.1:8787). Für einen entfernten Server nutze auf dem Arbeitsplatz einen SSH-Tunnel und ersetze `benutzer@server` durch deinen SSH-Zugang.
 
 ```bash
 ssh -N -L 8787:127.0.0.1:8787 benutzer@server
 ```
+
+## Dashboard und Navigation
+
+Nach der Anmeldung öffnet sich das **Dashboard**. Die Kacheln zählen Sensoren. Ein Klick zeigt die zugehörige Liste. Das Ringdiagramm rechts zählt Geräte nach ihrem jeweils wichtigsten Status. Bei einem Ausfall des übergeordneten Sensors erscheinen betroffene Geräte als abhängig. Pausierte Sensoren bleiben als pausiert erkennbar. Ausstehende und veraltete Messwerte werden getrennt angezeigt.
+
+- **Aktive Alarme** zeigt bis zu vier laufende Alarme mit den kritischen zuerst. Über **Alle anzeigen** erreichst du die vollständige Liste. Eine Zeile öffnet direkt den Sensor. Ein Sensorfehler kann schon sichtbar sein, bevor die eingestellte Zahl aufeinanderfolgender Messungen einen Alarm auslöst.
+- **Live-Verläufe** zeigt bis zu drei Sensoren der letzten Stunde. Markierte Sensoren haben Vorrang. Freie Plätze werden mit anderen Sensoren mit Messwert aufgefüllt. Für Traffic gibt es zwei Kurven. Lücken im Verlauf bleiben sichtbar.
+- **Geräte**, **Sensoren** und **Favoriten** lassen sich durchsuchen und nach Status filtern. Der Stern speichert ein Gerät oder einen Sensor für dein Konto. Auch Lesekonten können eigene Favoriten verwalten und aktive Alarme ansehen. Für Alarmregeln, Protokoll, E-Mail und Wartungsfenster sind Administratorrechte erforderlich.
+- **Gerätebaum** zeigt Untergruppen, wenn Gruppennamen Schrägstriche enthalten, etwa `Büro/Server/Linux`. Das dient der Navigation. Für Zugänge, Alarmregeln und Wartungsfenster zählt weiterhin der vollständige Gruppenname. Eine Regel für `Büro` wird also nicht automatisch auf `Büro/Server` angewendet. Über **…** an einer Gruppe mit eigenen Geräten verwaltest du diese Einstellungen.
+- **Vollbild** blendet die Seitenleiste aus. Falls der Browser es erlaubt, öffnet sich die Ansicht im nativen Vollbild. Mit **Esc** oder der Schaltfläche oben rechts kehrst du zurück. Der Hell- oder Dunkelmodus folgt zunächst der Systemeinstellung. Eine manuelle Auswahl bleibt pro Konto im Browser gespeichert.
 
 ## Erste Messung
 
@@ -49,15 +59,15 @@ PostgreSQL hält die Rohdaten sieben Tage vor. Für die Graphen bildet die API M
 
 ## Geräte verwalten
 
-Über **Gerät bearbeiten** änderst du den Namen, die Adresse oder die Gruppe. Du kannst einen vorhandenen Gruppennamen wählen oder einen neuen eingeben. Beim Verschieben bleiben eigene Zugänge und Geräteregeln erhalten. Geerbte Einstellungen kommen aus der Zielgruppe. Fehlen Zugang oder SSH-Hostbestätigung, pausieren die betroffenen Sensoren. Verlässt das letzte Gerät eine Gruppe, werden deren Einstellungen und Wartungsfenster entfernt.
+Am Gerät unter **… → Gerät bearbeiten** änderst du den Namen, die Adresse oder die Gruppe. Du kannst einen vorhandenen Gruppennamen wählen oder einen neuen eingeben. Beim Verschieben bleiben eigene Zugänge und Geräteregeln erhalten. Geerbte Einstellungen kommen aus der Zielgruppe. Fehlen Zugang oder SSH-Hostbestätigung, pausieren die betroffenen Sensoren. Verlässt das letzte Gerät eine Gruppe, werden deren Einstellungen und Wartungsfenster entfernt.
 
 Eine neue Adresse entfernt die eigenen SNMP- und SSH-Zugänge sowie die bestätigten Hostschlüssel. Alle Sensoren außer Ping pausieren bis zur manuellen Freigabe. Die Historie bleibt erhalten. Bei einem Wechsel von Adresse oder Gruppe beginnt die Alarmbewertung neu. Prüfe vor dem Fortsetzen die geerbten Zugänge, SSH-Hostschlüssel, Schnittstellen und Laufwerke.
 
-**Klonen** übernimmt alle Sensoren mit ihren Intervallen und Einstellungen. Die Sensoren starten pausiert und ohne Messwerte. Eigene Zugänge, Hostschlüssel, Geräteregeln und Wartungsfenster werden nicht kopiert. Für Klone und Adressänderungen gilt, dass HTTPS-Sensoren mit der bisherigen Geräteadresse als Host der neuen Adresse folgen. Abweichende virtuelle Hostnamen bleiben erhalten.
+**… → Klonen** übernimmt alle Sensoren mit ihren Intervallen und Einstellungen. Die Sensoren starten pausiert und ohne Messwerte. Eigene Zugänge, Hostschlüssel, Geräteregeln und Wartungsfenster werden nicht kopiert. Für Klone und Adressänderungen gilt, dass HTTPS-Sensoren mit der bisherigen Geräteadresse als Host der neuen Adresse folgen. Abweichende virtuelle Hostnamen bleiben erhalten.
 
 ## Alarme und Benachrichtigungen
 
-Öffne **Alarme** in der Kopfzeile. **Aktive Alarme** zeigt die aktuelle Stufe, die Ursache und die Herkunft der Regel. **Anzeigen** öffnet den Sensor. Das **Protokoll** zeigt die letzten 100 Zustandswechsel einschließlich Versandstatus. BorstiMon bewahrt die Ereignisse 30 Tage auf.
+Öffne im Seitenmenü **Alarme → Benachrichtigungen**. **Aktive Alarme** zeigt die aktuelle Stufe, die Ursache und die Herkunft der Regel. **Anzeigen** öffnet den Sensor. Das **Protokoll** zeigt die letzten 100 Zustandswechsel einschließlich Versandstatus. BorstiMon bewahrt die Ereignisse 30 Tage auf.
 
 ### Abhängigkeiten
 
@@ -75,7 +85,7 @@ Die Alarmauswertung wartet bei abhängigen Geräten auf eine aktuelle Prüfung d
 
 Die globale Regel **Sensorstatus** ist bei der ersten Einrichtung aktiv. Sie erfasst Fehler, inaktive Schnittstellen und systemd-Dienste, Paketverlust und die vorhandene Zertifikatswarnung. Der automatische E-Mail-Versand ist anfangs ausgeschaltet.
 
-1. Öffne **Alarme → Alarmregeln** oder wähle **Alarme** direkt an einer Gruppe im Gerätebaum.
+1. Öffne **Alarme → Benachrichtigungen → Alarmregeln** oder wähle **… → Alarmregeln** direkt an einer Gruppe im Gerätebaum.
 2. Wähle den Bereich und eine Messgröße. Ein Beispiel für **Festplattenbelegung** ist eine Warnung ab 85 % und ein kritischer Alarm ab 95 % nach drei aufeinanderfolgenden auffälligen Messungen.
 3. Wähle bei Bedarf **Kleiner oder gleich**, etwa für Resttage eines Zertifikats. Bei numerischen Regeln genügt auch eine einzelne Schwelle. Messwerte genau auf der Schwelle zählen mit.
 4. Übernimm die Standardempfänger oder trage eigene Empfänger ein. Entscheide, ob BorstiMon eine Entwarnung senden soll.
@@ -88,13 +98,13 @@ Bei gleichbleibender Alarmstufe verschickt BorstiMon keine Wiederholungsmeldunge
 
 ### E-Mail einrichten
 
-Öffne **Alarme → E-Mail**. Trage SMTP-Server, Port, Absender und bis zu 20 durch Kommas getrennte Empfänger ein. BorstiMon unterstützt STARTTLS (typisch Port 587) und direktes TLS (typisch Port 465) mit Zertifikatsprüfung. Für die optionale Anmeldung benötigt der Server AUTH PLAIN über die verschlüsselte Verbindung. Ein leeres Passwortfeld behält das gespeicherte Passwort bei unverändertem Zugang. Bei einem Server-, Port-, Verschlüsselungs- oder Benutzerwechsel muss das Passwort neu eingegeben werden.
+Öffne **Alarme → Benachrichtigungen → E-Mail**. Trage SMTP-Server, Port, Absender und bis zu 20 durch Kommas getrennte Empfänger ein. BorstiMon unterstützt STARTTLS (typisch Port 587) und direktes TLS (typisch Port 465) mit Zertifikatsprüfung. Für die optionale Anmeldung benötigt der Server AUTH PLAIN über die verschlüsselte Verbindung. Ein leeres Passwortfeld behält das gespeicherte Passwort bei unverändertem Zugang. Bei einem Server-, Port-, Verschlüsselungs- oder Benutzerwechsel muss das Passwort neu eingegeben werden.
 
 Speichere die Einstellungen und verwende **Testmail senden**. Die Testmail geht nach Bestätigung an die gespeicherten Standardempfänger. Aktiviere anschließend den automatischen Versand und speichere erneut. Frühere Ereignisse ohne Versand werden nicht nachträglich verschickt. **An SMTP übergeben** bestätigt die Annahme durch den Mailserver. Bei Fehlern folgen bis zu vier weitere Versuche nach 1, 4, 9 und 16 Minuten. Das Protokoll zeigt Fehler und den nächsten Versuch an.
 
 ### Wartungsfenster
 
-Unter **Alarme → Wartung** kannst du ein einmaliges Fenster für alle Geräte, eine Gruppe oder ein Gerät planen. Beginn und Ende werden in der lokalen Zeitzone des Browsers eingegeben. Während der Wartung laufen Messungen und Graphen weiter. BorstiMon unterdrückt die Alarmauswertung und den automatischen Versand im betroffenen Bereich. Bereits aktive Alarme bleiben sichtbar. Nach dem Ende zählt die nächste reguläre Messung. Bei überlappenden Fenstern endet die Unterdrückung erst mit dem letzten Fenster.
+Unter **Alarme → Benachrichtigungen → Wartung** kannst du ein einmaliges Fenster für alle Geräte, eine Gruppe oder ein Gerät planen. Beginn und Ende werden in der lokalen Zeitzone des Browsers eingegeben. Während der Wartung laufen Messungen und Graphen weiter. BorstiMon unterdrückt die Alarmauswertung und den automatischen Versand im betroffenen Bereich. Bereits aktive Alarme bleiben sichtbar. Nach dem Ende zählt die nächste reguläre Messung. Bei überlappenden Fenstern endet die Unterdrückung erst mit dem letzten Fenster.
 
 ## HTTPS überwachen
 
@@ -118,7 +128,7 @@ Pfad und Suchtext sind für Nutzer der Oberfläche und der API sichtbar. Trage d
 
 ## Linux über SSH überwachen
 
-1. Wähle im Gerätebaum **SSH** neben dem Gruppennamen oder **SSH einrichten** an einem Gerät.
+1. Wähle im Gerätebaum **… → SSH einrichten** neben dem Gruppennamen oder am Gerät.
 2. Trage Benutzername und TCP-Port ein. Wähle einen privaten SSH-Schlüssel mit optionaler Passphrase oder ein Passwort. Der öffentliche Schlüssel muss bei Schlüsselanmeldung auf den Zielgeräten hinterlegt sein.
 3. Wähle bei einer Gruppe ein Testgerät. Vergleiche den angezeigten SHA256-Fingerabdruck über einen unabhängigen, vertrauenswürdigen Weg mit dem Hostschlüssel des Zielgeräts. Bestätige nur eine Übereinstimmung. Die Anmeldung erfolgt erst nach dieser Prüfung.
 4. Öffne am Gerät **Sensor hinzufügen → SSH · Linux**. Wähle den Sensortyp, markiere die gewünschten Dienste oder Dateisysteme und bestätige das Intervall.
@@ -139,7 +149,7 @@ Verwende einen eigenen, unprivilegierten Monitoring-Benutzer mit Zugriff auf die
 ## SNMP-Zugang der Gruppe verwenden
 
 1. Lege ein Gerät an und trage einen Gruppennamen ein. Bei weiteren Geräten kannst du die Gruppe aus der Liste wählen.
-2. Klicke im Gerätebaum neben der Gruppe auf **SNMP**. Wähle das Gerät, an dem BorstiMon den Zugang testen soll.
+2. Klicke im Gerätebaum neben der Gruppe auf **… → SNMP einrichten**. Wähle das Gerät, an dem BorstiMon den Zugang testen soll.
 3. Trage UDP-Port (standardmäßig 161) und Lese-Community ein. Wähle **Prüfen und für Gruppe speichern**. BorstiMon prüft nur das ausgewählte Gerät.
 4. Geräte ohne eigenen Zugang übernehmen die Einstellungen sofort. Das gilt auch für neue Geräte mit genau demselben Gruppennamen. **SNMP · Geerbt** zeigt dir am Gerät, woher der Zugang stammt.
 
@@ -177,7 +187,7 @@ Die erste Abfrage liefert den Zählerstand. Die zweite folgt nach etwa drei Seku
 
 ## SNMP-Browser
 
-Öffne **SNMP-Browser** am Gerät. Der Browser startet beim Systemzweig `1.3.6.1.2.1.1`. Du kannst einen Teilbaum seitenweise mit je 64 Einträgen laden, die geladenen Werte filtern oder eine einzelne numerische OID abfragen. Die Oberfläche kennt gängige System- und Schnittstellennamen. Herstellerspezifische OIDs lassen sich über ihre Nummer verwenden. Mit **＋ Sensor** legst du für einen numerischen Eintrag einen Rohwert-Sensor an. Für Bandbreite nutze den Traffic-Sensor, der die Zählerdifferenz berechnet.
+Öffne **… → SNMP-Browser** am Gerät. Der Browser startet beim Systemzweig `1.3.6.1.2.1.1`. Du kannst einen Teilbaum seitenweise mit je 64 Einträgen laden, die geladenen Werte filtern oder eine einzelne numerische OID abfragen. Die Oberfläche kennt gängige System- und Schnittstellennamen. Herstellerspezifische OIDs lassen sich über ihre Nummer verwenden. Mit **＋ Sensor** legst du für einen numerischen Eintrag einen Rohwert-Sensor an. Für Bandbreite nutze den Traffic-Sensor, der die Zählerdifferenz berechnet.
 
 ## Zugang und Sicherung
 
@@ -209,6 +219,7 @@ BORSTIMON_DSN="host=/var/run/postgresql dbname=borstimon_dev" go run .
 ### Tests
 
 ```bash
+node --test tests/*.test.cjs
 go vet ./...
 go test -race ./...
 BORSTIMON_TEST_PING=1 BORSTIMON_TEST_DSN="host=/var/run/postgresql dbname=borstimon_test" go test -race -v ./...

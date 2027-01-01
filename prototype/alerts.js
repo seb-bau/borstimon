@@ -98,11 +98,7 @@ async function openAlerts(tab = 'active',scope = '*',notice = '',metric = 'statu
             ' · Regel von ' + scopes.get(item.scope) + (device?.maintenance ? ' · Wartung' : ''),item.level)
           line.append(alertButton('Anzeigen',() => {
             modal.close()
-            selected = item.device
-            activeSensor = item.source < 0 ? 'ping' : item.source
-            document.body.classList.remove('menu')
-            location.hash = String(selected)
-            refresh()
+            choose(item.device,item.source)
           }))
         }
       } else {

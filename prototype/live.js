@@ -6,7 +6,7 @@ const states = {
 }
 const collapsed = new Set()
 let devices = []
-let selected = Number(location.hash.slice(1))
+let selected
 let hours = 1
 let metric = 'avg'
 let generation = 0
@@ -17,7 +17,7 @@ function state(item) {
   if (item.paused) return 'paused'
   if (!item.at) return 'pending'
   if (item.stale) return 'stale'
-  if (item.alarm === 2 || item.problem || item.status === 2 || (item.kind === 'ssh_service' && item.status !== 1)) return 'failed'
+  if (item.alarm === 2 || item.loss === 100 || item.problem || item.status === 2 || (item.kind === 'ssh_service' && item.status !== 1)) return 'failed'
   if (item.kind && item.incoming == null) return 'pending'
   return item.alarm === 1 || item.loss || item.webResult?.warning ? 'warn' : 'ok'
 }
@@ -42,66 +42,6 @@ function message(error, target = get('error')) {
   target.textContent = !error ? '' : error instanceof TypeError || error.name === 'TimeoutError' ? 'Der Monitoring-Server ist nicht erreichbar.' : error.message
 }
 
-function choose(id) {
-  selected = id
-  activeSensor = null
-  location.hash = String(id)
-  document.body.classList.remove('menu')
-  metric = 'avg'
-  refresh()
-}
-
-function renderTree() {
-  const tree = get('tree')
-  const query = get('search').value.toLowerCase().trim()
-  tree.replaceChildren()
-  const groups = new Map()
-  for (const item of devices) {
-    if (!`${item.address} ${item.name} ${item.group}`.toLowerCase().includes(query)) continue
-    if (!groups.has(item.group)) groups.set(item.group, [])
-    groups.get(item.group).push(item)
-  }
-  for (const [group, items] of groups) {
-    const open = !collapsed.has(group)
-    const heading = document.createElement('button')
-    heading.className = 'group'
-    heading.textContent = `${open ? '⌄' : '›'}  ${group}  (${items.length})`
-    heading.setAttribute('aria-expanded', open)
-    heading.onclick = () => {
-      if (open) collapsed.add(group)
-      else collapsed.delete(group)
-      renderTree()
-    }
-    const bar = document.createElement('div')
-    bar.className = 'groupBar'
-    const settings = textElement('button', 'SNMP')
-    settings.title = 'SNMP-Zugang · ' + group
-    settings.setAttribute('aria-label', settings.title)
-    settings.setAttribute('data-configured', Boolean(items[0].groupPort))
-    settings.onclick = () => groupCredentials(group)
-    bar.append(heading, settings, sshGroupButton(group,items[0].sshGroupPort))
-    const alarms = alertButton('Alarme',() => openAlerts('rules','g:' + group))
-    alarms.title = 'Alarmregeln · ' + group
-    alarms.setAttribute('aria-label',alarms.title)
-    alarms.className = 'groupAlarms'
-    bar.append(alarms)
-    tree.append(bar)
-    if (!open) continue
-    for (const item of items) {
-      const button = document.createElement('button')
-      const dot = document.createElement('i')
-      const summary = item.blocker ? 'blocked' : deviceState(item)
-      dot.className = 'dot ' + summary
-      button.title = item.address + ' · ' + states[summary]
-      button.setAttribute('aria-current', item.id === selected)
-      button.append(dot, item.name)
-      button.onclick = () => choose(item.id)
-      tree.append(button)
-    }
-  }
-  if (!groups.size) tree.textContent = devices.length ? 'Keine Treffer' : 'Keine Geräte'
-}
-
 function graph(data, interval, kind, customUnit) {
   const end = Date.parse(data.now)
   const span = hours * 3600000
@@ -116,7 +56,7 @@ function graph(data, interval, kind, customUnit) {
   const minimum = data.points.some(point => keys.some(key => point[key] < 0)) ? -maximum : 0
   const paths = []
   for (const key of keys) {
-    const color = key === 'outgoing' ? '#7453ce' : '#007a70'
+    const color = key === 'outgoing' ? 'var(--secondary)' : 'var(--accent)'
     let previous
     for (const point of data.points) {
       if (point[key] == null) {
@@ -131,7 +71,7 @@ function graph(data, interval, kind, customUnit) {
         paths.push(`<path d="M${previous.x} ${previous.y}L${x} ${y}" stroke="${color}" stroke-width="2" vector-effect="non-scaling-stroke"/>`)
       }
       const title = new Date(time).toLocaleString('de-DE') + ' · ' + (kind === 'traffic' ? (key === 'incoming' ? 'Empfang ' : 'Versand ') + (customUnit ? format(value,unit) : bandwidth(point[key])) : format(value, unit))
-      paths.push(`<circle cx="${x}" cy="${y}" r="3" fill="${color}"><title>${title}</title></circle>`)
+      paths.push(`<circle cx="${x}" cy="${y}" r="2.3" fill="${color}"><title>${title}</title></circle>`)
       previous = { x, y, time }
     }
   }
@@ -144,7 +84,7 @@ function graph(data, interval, kind, customUnit) {
   return `<div class="chart">
     <div class="scale"><span>${format(maximum, unit)}</span><span>${format((maximum + minimum) / 2, unit)}</span><span>${format(minimum, unit)}</span></div>
     <svg viewBox="0 0 900 172" preserveAspectRatio="none" aria-label="Messverlauf">
-      <path d="M0 0H900 M0 86H900 M0 172H900" stroke="#dce4ef" stroke-dasharray="4 4"/>
+      <path d="M0 0H900 M0 86H900 M0 172H900" stroke="var(--line)" stroke-dasharray="4 4"/>
       ${paths.join('')}
     </svg>
     <div class="time">${times.join('')}</div></div>`
@@ -158,21 +98,16 @@ function render(device, data) {
   get('device').innerHTML = '<div><h1></h1><span></span></div><button class="primary" id="configure"></button>'
   const title = get('device').querySelector('h1')
   const configure = get('configure')
-  if (!device) {
-    title.textContent = account.admin ? 'Erstes Gerät anlegen' : 'Noch keine Geräte'
-    get('device').querySelector('span').textContent = account.admin ? 'Für einen lokalen Test kannst du 127.0.0.1 verwenden.' : ''
-    configure.textContent = '＋ Gerät hinzufügen'
-    configure.onclick = addDevice
-    return
-  }
   title.textContent = device.name
+  title.append(star(device))
   get('device').querySelector('span').textContent = device.address
-  configure.textContent = '＋ Sensor hinzufügen'
+  configure.textContent = 'Sensor hinzufügen'
+  configure.prepend(icon('plus'))
   configure.onclick = () => sensorPicker(device)
-  renderSensors(device, item)
-  get('device').querySelector('.tools').insertBefore(alertButton('Alarmregeln',() => openAlerts('rules','d:' + device.id)),configure)
-  const tools = get('device').querySelector('.tools')
-  tools.prepend(alertButton('Gerät bearbeiten',() => deviceDialog(device)),alertButton('Klonen',() => deviceDialog(device,true)))
+  const tools = node('div','tools')
+  tools.append(keyButton('more','Gerät verwalten',() => deviceActions(device)),configure)
+  get('device').append(tools)
+  drawSensorList(device)
   if (device.dependency) {
     const parent = devices.find(item => sensorList(item).some(sensor => sourceId(sensor) === device.dependency))
     const sensor = sensorList(parent).find(item => sourceId(item) === device.dependency)
@@ -230,6 +165,7 @@ function render(device, data) {
     button.onclick = () => {
       metric = button.dataset.metric
       render(device, data)
+      paintTrends()
     }
   })
   get('edit').onclick = () => pingDialog(item)
@@ -243,30 +179,46 @@ function render(device, data) {
   }
 }
 
+let lastView
+let lastDraw = 0
+
 async function refresh() {
   const current = ++generation
   loading = true
   try {
-    const items = await request('')
-    const item = items.find(row => row.id === selected) || items[0]
+    const [items,dashboard] = await Promise.all([request(''),request('/dashboard','GET',undefined,'/api')])
+    if (current !== generation) return
+    const item = items.find(row => row.id === selected)
+    if (page === 'device' && !item) {
+      history.replaceState(null,'','#dashboard')
+      readRoute()
+    }
     const sensor = selectedSensor(item)
+    if (item && activeSensor && (!sensor || (sensor.kind ? sensor.id : 'ping') !== activeSensor)) {
+      activeSensor = null
+      history.replaceState(null,'','#' + item.id)
+    }
     const suffix = sensor?.kind ? '&sensor=' + sensor.id : ''
     const data = sensor ? await request(`/${item.id}/history?hours=${hours}${suffix}`) : null
     if (current !== generation) return
+    const signature = JSON.stringify([items,dashboard,data?.points,location.hash,activeSensor,hours,metric,trafficView])
     devices = items
-    const count = items.filter(item => !item.blocker).flatMap(sensorList).filter(item => item.alarm && !item.paused).length
-    get('openAlerts').textContent = count ? 'Alarme · ' + count : 'Alarme'
-    get('openAlerts').classList.toggle('hasAlerts',count > 0)
-    selected = item?.id
-    const focus = document.activeElement
-    renderTree()
-    render(item, data)
-    if (focus?.id && !focus.isConnected) get(focus.id)?.focus({ preventScroll: true })
-    if (get('connection').textContent.startsWith('Verbindung unterbrochen')) message(null)
-    get('connection').textContent = 'Verbunden · ' + new Date().toLocaleTimeString('de-DE')
+    overview = dashboard
+    favorites = new Set(dashboard.favorites.map(f => f.device ? 'd' + f.device : 's' + f.source))
+    if (signature !== lastView || Date.now()-lastDraw >= 60000) {
+      const focus = document.activeElement
+      updateLayout(item,data)
+      if (focus?.id && !focus.isConnected) get(focus.id)?.focus({ preventScroll: true })
+      lastView = signature
+      lastDraw = Date.now()
+    }
+    if (get('connection').classList.contains('lost')) message(null)
+    get('connection').className = 'online'
+    get('connection').textContent = 'Live · ' + new Date().toLocaleTimeString('de-DE')
   } catch (error) {
     if (current !== generation) return
-    get('connection').textContent = 'Verbindung unterbrochen · Anzeige veraltet'
+    get('connection').className = 'lost'
+    get('connection').textContent = 'Verbindung unterbrochen'
     message(error)
   } finally {
     if (current === generation) loading = false
@@ -281,6 +233,7 @@ async function action(path, method, body, after) {
     message(null)
     if (form && form.isConnected && modal.open) modal.close()
     if (after) after(result)
+    if (page === 'device') history.replaceState(null,'','#' + selected + (activeSensor ? '/' + activeSensor : ''))
   } catch (error) {
     message(error, form?.isConnected && modal.open ? get('formError') : get('error'))
     if (form) form.querySelectorAll('button').forEach(button => button.disabled = false)
@@ -316,6 +269,7 @@ function deviceDialog(device,clone = false) {
   dialog(clone ? 'Gerät klonen' : edit ? 'Gerät bearbeiten' : 'Gerät hinzufügen', `<label>Gerätename<input name="name" required maxlength="64" placeholder="Webserver 01"></label>
     <label>IP-Adresse oder DNS-Name<input name="address" required maxlength="253" placeholder="127.0.0.1"></label>
     <label>Gruppe<input name="group" list="groups" required maxlength="48" value="Server"></label>
+    <small>Untergruppen mit / trennen, z. B. Büro/Server. Zugänge und Regeln gelten für die genaue Gruppe.</small>
     <datalist id="groups"></datalist><small id="groupInfo"></small>
     <label>Abhängig von<select name="dependency" id="dependency"><option value="0">Keinem Sensor</option></select></label>
     <small>Fällt dieser Sensor aus, laufen die Messungen weiter. Folgealarme werden unterdrückt.</small>
@@ -332,9 +286,10 @@ function deviceDialog(device,clone = false) {
           !confirm('Das letzte Gerät verlässt die Gruppe. Ihre Zugänge, Alarmregeln und Wartungsfenster werden gelöscht. Fortfahren?')) return
       action(path, edit ? 'PUT' : 'POST', body, ({ id, port, sshPort }) => {
         get('search').value = ''
-        collapsed.delete(body.group.trim())
-        selected = id
-        location.hash = String(id)
+        const parts = body.group.trim().split('/')
+        for (let i=1;i<=parts.length;i++) collapsed.delete(parts.slice(0,i).join('/'))
+        history.pushState(null,'','#' + id)
+        readRoute()
         document.body.classList.remove('menu')
         activeSensor = null
         const created = { ...body, id, group: body.group.trim(), port, groupPort: port, sshPort, sshGroupPort:sshPort, sensors: [] }
@@ -388,11 +343,13 @@ get('openMenu').onclick = () => document.body.classList.add('menu')
 get('closeMenu').onclick = () => document.body.classList.remove('menu')
 window.onhashchange = () => {
   if (!account) return
-  selected = Number(location.hash.slice(1))
+  readRoute()
+  lastView = null
   refresh()
 }
 async function poll() {
   if (!loading) await refresh()
   setTimeout(poll, 4000)
 }
+for (const el of document.querySelectorAll('[data-icon]')) el.prepend(icon(el.dataset.icon))
 startSession()

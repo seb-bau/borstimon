@@ -228,6 +228,18 @@ func protect(db *sql.DB, next http.Handler) http.Handler {
 			changePassword(db, user, w, r)
 			return
 		}
+		if path == "/api/dashboard" && r.Method == "GET" {
+			rowJSON(w, db.QueryRowContext(r.Context(), dashboardQuery, user.Username))
+			return
+		}
+		if path == "/api/favorites" {
+			favorite(db, user, w, r)
+			return
+		}
+		if path == "/api/trends" && r.Method == "GET" {
+			trends(db, w, r)
+			return
+		}
 		if !user.Admin && !(r.Method == "GET" && (path == "/api/devices" || historyRoute.MatchString(path))) {
 			http.Error(w, "Administratorrechte erforderlich.", 403)
 			return

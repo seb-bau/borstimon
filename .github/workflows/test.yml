@@ -27,12 +27,13 @@ jobs:
           go vet ./...
           go build -o borstimon .
           node --check prototype/live.js
+          node --check prototype/dashboard.js
           node --check prototype/accounts.js
           node --check prototype/snmp.js
           node --check prototype/ssh.js
           node --check prototype/https.js
           node --check prototype/alerts.js
-          node --test tests/model.test.cjs
+          node --test tests/*.test.cjs
       - name: PostgreSQL und lokalen Ping testen
         run: |
           sudo systemctl start postgresql
