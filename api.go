@@ -54,7 +54,11 @@ func rowJSON(w http.ResponseWriter, row *sql.Row) {
 }
 
 func decode(w http.ResponseWriter, r *http.Request, target any) bool {
-	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16384))
+	return decodeLimit(w, r, target, 16384)
+}
+
+func decodeLimit(w http.ResponseWriter, r *http.Request, target any, limit int64) bool {
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, limit))
 	decoder.DisallowUnknownFields()
 	if decoder.Decode(target) != nil || decoder.Decode(new(any)) != io.EOF {
 		http.Error(w, "Ungültige Eingabe.", 400)
@@ -65,7 +69,7 @@ func decode(w http.ResponseWriter, r *http.Request, target any) bool {
 
 func routes(db *sql.DB, web string, key []byte) http.Handler {
 	mux := http.NewServeMux()
-	for _, file := range []string{"live.html", "live.js", "history.js", "dashboard.js", "monitor.css", "accounts.js", "snmp.js", "ssh.js", "https.js", "alerts.js", "style.css", "borstimon.webp"} {
+	for _, file := range []string{"live.html", "live.js", "history.js", "dashboard.js", "discovery.js", "monitor.css", "accounts.js", "snmp.js", "ssh.js", "https.js", "alerts.js", "style.css", "borstimon.webp"} {
 		path := "/" + file
 		if file == "live.html" {
 			path = "/{$}"
@@ -89,6 +93,11 @@ func routes(db *sql.DB, web string, key []byte) http.Handler {
 	}
 	service := sensorEngine{db, key}
 	service.alertRoutes(mux)
+	discovery := discoveryService{db, localInventory}
+	mux.HandleFunc("GET /api/discovery", discovery.list)
+	mux.HandleFunc("POST /api/discovery", discovery.adopt)
+	service.templateRoutes(mux)
+	deviceRoute("POST /api/devices/{id}/template", service.applyTemplate)
 	mux.HandleFunc("POST /api/devices", service.saveDevice)
 	deviceRoute("PUT /api/devices/{id}", service.saveDevice)
 	deviceRoute("POST /api/devices/{id}/clone", service.saveDevice)
