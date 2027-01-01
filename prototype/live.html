@@ -9,6 +9,7 @@
   <script defer src="snmp.js"></script>
   <script defer src="ssh.js"></script>
   <script defer src="https.js"></script>
+  <script defer src="alerts.js"></script>
   <script defer src="live.js"></script>
 </head>
 <body>
@@ -30,6 +31,7 @@
     <header>
       <button class="mobile" id="openMenu" aria-controls="sidebar" aria-label="Gerätebaum öffnen">☰ Geräte</button>
       <span id="path"></span>
+      <button id="openAlerts">Alarme</button>
       <span id="connection" role="status">Verbindung wird aufgebaut …</span>
     </header>
     <p id="error" role="alert" hidden></p>

@@ -221,3 +221,25 @@ dialog.wide { width: min(94vw, 790px) }
 #webPreview.failed { color: #92253c; background: #ffe6eb }
 #webPreview strong { display: block; margin-bottom: 4px }
 #detail .legend + p:not(#problem) { color: var(--muted); margin: -10px 0 16px }
+
+#openAlerts { padding: 6px 12px; color: #006f66; border-color: #b4d6cf }
+#openAlerts.hasAlerts { color: #92253c; background: #ffe6eb; border-color: #ffc0ca }
+nav .groupBar { flex-wrap: wrap }
+nav .groupBar .group { flex: 1 1 100%; padding-bottom: 4px }
+nav .groupBar button:not(.group) { width: auto; font-size: 12px; padding: 5px 10px }
+nav .groupAlarms { color: #dbebff }
+#alarmTabs { padding-bottom: 14px; border-bottom: 1px solid var(--line); margin-bottom: 14px }
+#alarmTabs [aria-pressed=true] { background: #007568; color: white; border-color: #007568 }
+#alarmNotice:not(:empty), .maintenance { background: #fff0cf; color: #844600; border-radius: 8px; padding: 10px }
+.alarmFields { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px }
+.alarmFields label, .alarmFields input, .alarmFields select { min-width: 0 }
+#alarmBody > p, #alarmBody .actions { margin-top: 12px }
+.alarmRow { display: flex; align-items: center; gap: 12px; padding: 14px 0; border-bottom: 1px solid var(--line) }
+.alarmRow div { flex: 1; min-width: 0; font-weight: 600 }
+.alarmRow small { margin-top: 4px }
+.alarmRow button { font-size: 13px; padding: 7px 10px }
+@media (max-width: 590px) {
+  .alarmFields { grid-template-columns: 1fr; gap: 0 }
+  .alarmRow { flex-wrap: wrap }
+  .alarmRow div { flex-basis: 65% }
+}

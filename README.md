@@ -37,6 +37,35 @@ Der Sensor sendet pro Messung drei Pakete über das lokale Programm `ping`. Du k
 
 PostgreSQL hält die Rohdaten sieben Tage vor. Für die Graphen bildet die API Mittelwerte über 5 Sekunden, 5 Minuten oder 30 Minuten, je nach gewähltem Zeitraum. Pausieren erhält die Historie. Löschen entfernt die zugehörigen Messwerte.
 
+## Alarme und Benachrichtigungen
+
+Öffne **Alarme** in der Kopfzeile. **Aktive Alarme** zeigt die aktuelle Stufe, die Ursache und die Herkunft der Regel. **Anzeigen** öffnet den Sensor. Das **Protokoll** zeigt die letzten 100 Zustandswechsel einschließlich Versandstatus. BorstiMon bewahrt die Ereignisse 30 Tage auf.
+
+### Alarmregeln und Vererbung
+
+Die globale Regel **Sensorstatus** ist bei der ersten Einrichtung aktiv. Sie erfasst Fehler, inaktive Schnittstellen und systemd-Dienste, Paketverlust und die vorhandene Zertifikatswarnung. Der automatische E-Mail-Versand ist anfangs ausgeschaltet.
+
+1. Öffne **Alarme → Alarmregeln** oder wähle **Alarme** direkt an einer Gruppe im Gerätebaum.
+2. Wähle den Bereich und eine Messgröße. Ein Beispiel für **Festplattenbelegung** ist eine Warnung ab 85 % und ein kritischer Alarm ab 95 % nach drei aufeinanderfolgenden auffälligen Messungen.
+3. Wähle bei Bedarf **Kleiner oder gleich**, etwa für Resttage eines Zertifikats. Bei numerischen Regeln genügt auch eine einzelne Schwelle. Messwerte genau auf der Schwelle zählen mit.
+4. Übernimm die Standardempfänger oder trage eigene Empfänger ein. Entscheide, ob BorstiMon eine Entwarnung senden soll.
+
+Je Messgröße gilt zuerst die Geräteeinstellung, dann die Regel der Gerätegruppe und schließlich die globale Regel. Neue Geräte erben die Regeln automatisch. Eine ausgeschaltete eigene Regel unterdrückt die geerbte Regel. **Wieder erben** entfernt die Ausnahme. Einstellungen für andere Messgrößen bleiben erhalten. Eine Änderung wird bei der nächsten Auswertung wirksam.
+
+CPU-, RAM- und Festplattenregeln gelten für SSH und SNMP. Weitere Messgrößen sind Ping-Latenz und Paketverlust, Empfang und Versand in Mbit/s, Betriebszeit in Sekunden, OID-Rohwerte, HTTPS-Antwortzeit und Zertifikatsrestlaufzeit. Die Regel für den Sensorstatus arbeitet unabhängig von numerischen Regeln. Bei mehreren OID-Sensoren eines Geräts gilt dieselbe Rohwertregel für alle.
+
+Bei gleichbleibender Alarmstufe verschickt BorstiMon keine Wiederholungsmeldungen. Die eingestellte Anzahl von Messungen gilt für den ersten Alarm. Wechsel zwischen Warnung und kritisch sowie die Rückkehr zum Normalzustand werden direkt erfasst. Eine fehlende Zahl erzeugt keine falsche Entwarnung. Messungen und ausstehende Benachrichtigungen werden in PostgreSQL gespeichert.
+
+### E-Mail einrichten
+
+Öffne **Alarme → E-Mail**. Trage SMTP-Server, Port, Absender und bis zu 20 durch Kommas getrennte Empfänger ein. BorstiMon unterstützt STARTTLS (typisch Port 587) und direktes TLS (typisch Port 465) mit Zertifikatsprüfung. Für die optionale Anmeldung benötigt der Server AUTH PLAIN über die verschlüsselte Verbindung. Ein leeres Passwortfeld behält das gespeicherte Passwort bei unverändertem Zugang. Bei einem Server-, Port-, Verschlüsselungs- oder Benutzerwechsel muss das Passwort neu eingegeben werden.
+
+Speichere die Einstellungen und verwende **Testmail senden**. Die Testmail geht nach Bestätigung an die gespeicherten Standardempfänger. Aktiviere anschließend den automatischen Versand und speichere erneut. Frühere Ereignisse ohne Versand werden nicht nachträglich verschickt. **An SMTP übergeben** bestätigt die Annahme durch den Mailserver. Bei Fehlern folgen bis zu vier weitere Versuche nach 1, 4, 9 und 16 Minuten. Das Protokoll zeigt Fehler und den nächsten Versuch an.
+
+### Wartungsfenster
+
+Unter **Alarme → Wartung** kannst du ein einmaliges Fenster für alle Geräte, eine Gruppe oder ein Gerät planen. Beginn und Ende werden in der lokalen Zeitzone des Browsers eingegeben. Während der Wartung laufen Messungen und Graphen weiter. BorstiMon unterdrückt die Alarmauswertung und den automatischen Versand im betroffenen Bereich. Bereits aktive Alarme bleiben sichtbar. Nach dem Ende zählt die nächste reguläre Messung. Bei überlappenden Fenstern endet die Unterdrückung erst mit dem letzten Fenster.
+
 ## HTTPS überwachen
 
 1. Lege ein Gerät mit der IP-Adresse oder dem DNS-Namen des Servers an. Wähle **Sensor hinzufügen → HTTPS → Zertifikat** oder **Inhaltsprüfung**.
@@ -124,7 +153,7 @@ Die erste Abfrage liefert den Zählerstand. Die zweite folgt nach etwa drei Seku
 
 SNMPv2c überträgt die Community unverschlüsselt. Verwende für jede Gruppe oder jedes Gerät einen Lesezugang im geschützten Verwaltungsnetz und beschränke ihn am Ziel auf die IP-Adresse von BorstiMon und die benötigten OIDs. BorstiMon verwendet nur Leseoperationen. Beschränke den API-Zugriff auf vertrauenswürdige Administratoren. Wer Geräte anlegen kann, kann die Gruppe wählen und damit SNMP-Anfragen mit ihrer Community an ein neues Ziel auslösen.
 
-Bei systemd liegt der Schlüssel für die verschlüsselten Communities und SSH-Anmeldedaten unter `/var/lib/borstimon/snmp.key`. Sichere ihn getrennt von der Datenbank. Beim Wiederherstellen müssen diese Datei und die Datenbank zusammenpassen. Ohne den Schlüssel musst du die Zugangsdaten erneut eingeben. Beschränke den lokalen API-Zugriff auf vertrauenswürdige Personen. Wer ihn hat, kann auch Hostschlüssel für neue Gruppengeräte bestätigen und damit Anmeldungen am gewählten Ziel auslösen. Im Entwicklungsbetrieb verwendet BorstiMon `.borstimon/snmp.key` im Arbeitsverzeichnis, sofern `STATE_DIRECTORY` nicht gesetzt ist.
+Bei systemd liegt der Schlüssel für die verschlüsselten Communities, SSH-Anmeldedaten und SMTP-Passwörter unter `/var/lib/borstimon/snmp.key`. Sichere ihn getrennt von der Datenbank. Beim Wiederherstellen müssen diese Datei und die Datenbank zusammenpassen. Ohne den Schlüssel musst du die Zugangsdaten erneut eingeben. Beschränke den lokalen API-Zugriff auf vertrauenswürdige Personen. Wer ihn hat, kann auch Hostschlüssel für neue Gruppengeräte bestätigen und damit Anmeldungen am gewählten Ziel auslösen. Im Entwicklungsbetrieb verwendet BorstiMon `.borstimon/snmp.key` im Arbeitsverzeichnis, sofern `STATE_DIRECTORY` nicht gesetzt ist.
 
 ## Betrieb und Diagnose
 

@@ -18,6 +18,9 @@ import (
 const inventory = `
 SELECT COALESCE(json_agg(json_build_object(` + sshInventory + snmpInventory + `
  'id',d.id,'name',d.name,'address',d.address,'group',d.group_name,
+ 'alarm',(SELECT max(level) FROM alert_states WHERE source=-s.id),
+ 'maintenance',EXISTS(SELECT 1 FROM alert_windows w WHERE w.scope IN ('*','g:'||d.group_name,'d:'||d.id)
+   AND now()>=w.starts AND now()<w.ends),
  'interval',s.interval_s,'paused',s.paused,'busy',s.busy_until>now(),
  'at',p.measured_at,'avg',p.avg_ms,'min',p.min_ms,'max',p.max_ms,
  'loss',p.loss,'problem',p.problem,
@@ -71,7 +74,7 @@ func decode(w http.ResponseWriter, r *http.Request, target any) bool {
 
 func routes(db *sql.DB, web string, key []byte) http.Handler {
 	mux := http.NewServeMux()
-	for _, file := range []string{"live.html", "live.js", "snmp.js", "ssh.js", "https.js", "style.css", "borstimon.webp"} {
+	for _, file := range []string{"live.html", "live.js", "snmp.js", "ssh.js", "https.js", "alerts.js", "style.css", "borstimon.webp"} {
 		path := "/" + file
 		if file == "live.html" {
 			path = "/{$}"
@@ -109,6 +112,7 @@ func routes(db *sql.DB, web string, key []byte) http.Handler {
 		})
 	}
 	service := sensorEngine{db, key}
+	service.alertRoutes(mux)
 	deviceRoute("POST /api/devices/{id}/https/test", service.webSensor)
 	deviceRoute("POST /api/devices/{id}/https", service.webSensor)
 	deviceRoute("PUT /api/devices/{id}/https/{sensor}", service.webSensor)
@@ -189,6 +193,13 @@ func routes(db *sql.DB, web string, key []byte) http.Handler {
 	deviceRoute("DELETE /api/devices/{id}/ping", change(`DELETE FROM ping_sensors WHERE device_id=$1`))
 	deviceRoute("DELETE /api/devices/{id}", change(`WITH removed AS (
   DELETE FROM devices WHERE id=$1 RETURNING group_name
+ ), obsolete AS (
+ SELECT 'd:'||$1::bigint AS scope UNION ALL
+ SELECT 'g:'||group_name FROM removed WHERE NOT EXISTS (SELECT 1 FROM devices WHERE group_name=removed.group_name AND id<>$1)
+ ), clearedAlerts AS (
+ DELETE FROM alert_rules WHERE scope IN (SELECT scope FROM obsolete)
+ ), clearedWindows AS (
+ DELETE FROM alert_windows WHERE scope IN (SELECT scope FROM obsolete)
  ), clearedSSH AS (
   DELETE FROM ssh_groups g USING removed WHERE g.group_name=removed.group_name
    AND NOT EXISTS (SELECT 1 FROM devices WHERE group_name=g.group_name AND id<>$1)
