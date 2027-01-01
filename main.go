@@ -64,6 +64,8 @@ func serve() error {
 	}()
 	sensorsDone := make(chan struct{})
 	go func() { defer close(sensorsDone); sensorEngine{db, key}.run(ctx) }()
+	archiveDone := make(chan struct{})
+	go func() { defer close(archiveDone); runArchive(ctx, db) }()
 	alerts := sensorEngine{db, key}
 	alertsDone := make(chan struct{})
 	mailDone := make(chan struct{})
@@ -86,6 +88,7 @@ func serve() error {
 	<-sensorsDone
 	<-alertsDone
 	<-mailDone
+	<-archiveDone
 	if errors.Is(err, http.ErrServerClosed) {
 		return nil
 	}
