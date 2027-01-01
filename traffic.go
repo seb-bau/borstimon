@@ -312,23 +312,13 @@ func (s sensorEngine) run(ctx context.Context) {
 	var wg sync.WaitGroup
 	defer wg.Wait()
 	slots := make(chan struct{}, 32)
-	var cleanup time.Time
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
 		}
-		if time.Now().After(cleanup) {
-			res, err := s.db.ExecContext(ctx, `DELETE FROM snmp_samples WHERE ctid IN
-    (SELECT ctid FROM snmp_samples WHERE measured_at<now()-interval '7 days' LIMIT 10000)`)
-			cleanup = time.Now().Add(time.Hour)
-			if err != nil {
-				log.Printf("Messwerte aufräumen: %v", err)
-			} else if n, _ := res.RowsAffected(); n == 10000 {
-				cleanup = time.Now()
-			}
-		}
+
 		free := cap(slots) - len(slots)
 		if free == 0 {
 			continue

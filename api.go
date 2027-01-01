@@ -34,16 +34,6 @@ LEFT JOIN LATERAL (
  SELECT * FROM ping_samples WHERE sensor_id=s.id ORDER BY measured_at DESC LIMIT 1
 ) p ON true`
 
-const history = `
-SELECT json_build_object('now', now(), 'points', COALESCE(json_agg(data ORDER BY bucket),'[]'::json))
-FROM (
- SELECT date_bin($3::integer * interval '1 second', measured_at, '2000-01-01'::timestamptz) AS bucket,
- json_build_object('at',max(measured_at),'avg',avg(avg_ms),'loss',avg(loss)) AS data
- FROM ping_samples WHERE sensor_id=(SELECT id FROM ping_sensors WHERE device_id=$1)
- AND measured_at >= now()-$2::integer * interval '1 hour'
- GROUP BY bucket
-) buckets`
-
 func fail(w http.ResponseWriter, err error) {
 	if errors.Is(err, sql.ErrNoRows) {
 		http.Error(w, "Gerät oder Sensor nicht gefunden.", 404)
@@ -75,7 +65,7 @@ func decode(w http.ResponseWriter, r *http.Request, target any) bool {
 
 func routes(db *sql.DB, web string, key []byte) http.Handler {
 	mux := http.NewServeMux()
-	for _, file := range []string{"live.html", "live.js", "dashboard.js", "monitor.css", "accounts.js", "snmp.js", "ssh.js", "https.js", "alerts.js", "style.css", "borstimon.webp"} {
+	for _, file := range []string{"live.html", "live.js", "history.js", "dashboard.js", "monitor.css", "accounts.js", "snmp.js", "ssh.js", "https.js", "alerts.js", "style.css", "borstimon.webp"} {
 		path := "/" + file
 		if file == "live.html" {
 			path = "/{$}"
@@ -128,24 +118,7 @@ func routes(db *sql.DB, web string, key []byte) http.Handler {
 		}
 		rowJSON(w, db.QueryRowContext(r.Context(), `DELETE FROM snmp_sensors WHERE id=$1 AND device_id=$2 RETURNING json_build_object('id',id)`, id, r.PathValue("id")))
 	})
-	deviceRoute("GET /api/devices/{id}/history", func(w http.ResponseWriter, r *http.Request) {
-		hours, _ := strconv.Atoi(r.URL.Query().Get("hours"))
-		bucket := map[int]int{1: 5, 24: 300, 168: 1800}[hours]
-		if bucket == 0 {
-			http.Error(w, "Ungültiger Zeitraum.", 400)
-			return
-		}
-		if sensor := r.URL.Query().Get("sensor"); sensor != "" {
-			id, err := strconv.ParseInt(sensor, 10, 64)
-			if err != nil || id < 1 {
-				http.Error(w, "Ungültiger Sensor.", 400)
-				return
-			}
-			rowJSON(w, db.QueryRowContext(r.Context(), snmpHistory, r.PathValue("id"), hours, bucket, id))
-			return
-		}
-		rowJSON(w, db.QueryRowContext(r.Context(), history, r.PathValue("id"), hours, bucket))
-	})
+	deviceRoute("GET /api/devices/{id}/history", service.history)
 	deviceRoute("PUT /api/devices/{id}/ping", func(w http.ResponseWriter, r *http.Request) {
 		var input struct {
 			Interval int

@@ -342,14 +342,6 @@ const snmpInventory = `
  SELECT * FROM snmp_samples WHERE sensor_id=t.id ORDER BY measured_at DESC LIMIT 1
  ) m ON t.web_config IS NULL OR t.web_result IS NOT NULL WHERE t.device_id=d.id),'[]'::json),`
 
-const snmpHistory = `
- SELECT json_build_object('now',now(),'points',COALESCE(json_agg(data ORDER BY bucket),'[]'::json)) FROM (
- SELECT date_bin($3::integer*interval '1 second',measured_at,'2000-01-01'::timestamptz) AS bucket,
- json_build_object('at',max(measured_at),'incoming',avg(incoming),'outgoing',avg(outgoing),
- 'inErrors',avg(in_errors),'outErrors',avg(out_errors),'inDiscards',avg(in_discards),'outDiscards',avg(out_discards)) AS data
- FROM snmp_samples WHERE sensor_id=$4 AND sensor_id IN (SELECT id FROM snmp_sensors WHERE device_id=$1)
- AND measured_at>=now()-$2::integer*interval '1 hour' GROUP BY bucket) buckets`
-
 func (s sensorEngine) update(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Interval int

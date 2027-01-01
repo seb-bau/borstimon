@@ -363,7 +363,7 @@ function renderSensor(device, item, data) {
   const portState = item.status === 1 ? 'Aktiv' : item.status === 2 ? 'Inaktiv' : 'Unbekannt'
   const views = {rate:'Traffic',usage:'Auslastung',errors:'Fehler',discards:'Verworfen'}
   const view = traffic ? trafficView : 'rate'
-  const uptimeHours = item.kind === 'uptime' && data.points.some(point => point.incoming >= 3600)
+  const uptimeHours = item.kind === 'uptime' && data.points.some(point => point.max?.incoming >= 3600)
   const unit = webUnits[item.kind] || (item.kind === 'uptime' ? (uptimeHours ? 'h' : 's') : resourceNames[item.kind] || linuxNames[item.kind] ? '%' : {usage:'%',errors:'Fehler/s',discards:'Pakete/s'}[view])
   const channels = row => {
     if (uptimeHours) return [row.incoming == null ? null : row.incoming / 3600, null]
@@ -373,10 +373,6 @@ function renderSensor(device, item, data) {
       value == null || !item.speed ? null : value * 100 / item.speed)
     return [row.incoming,row.outgoing]
   }
-  const dataset = unit ? {...data,points:data.points.map(row => {
-    const [incoming,outgoing] = channels(row)
-    return {at:row.at,incoming,outgoing}
-  })} : data
   const [incoming,outgoing] = channels(item)
   const show = value => unit ? format(value,unit) : bandwidth(value)
   const total = item.incoming == null || item.outgoing == null ? null : item.incoming + item.outgoing
@@ -388,12 +384,11 @@ function renderSensor(device, item, data) {
     : webNames[item.kind] ? '' : resourceStats(item)
   get('detail').innerHTML = `<div class="row"><div><small>${webNames[item.kind] ? 'HTTPS' : linuxNames[item.kind] ? 'SSH' : 'SNMPv2c'} · alle ${item.interval} s</small>
     <h2><span id="sensorTitle"></span><span class="badge ${status}">${states[status]}</span></h2></div>
-    <div class="ranges">${[1,24,168].map(value =>
-      `<button data-hours="${value}" aria-pressed="${hours === value}">${value === 168 ? '7 Tage' : value + ' Std.'}</button>`).join('')}</div></div>
+    ${rangeButtons()}</div>
     <div class="legend">${stats}</div><p id="problem"></p>
     ${traffic ? `<div class="ranges metrics">${Object.entries(views).map(([key,title]) =>
       `<button data-view="${key}" aria-pressed="${key === view}">${title}</button>`).join('')}</div>` : ''}
-    ${graph(dataset,item.interval,item.kind,unit)}
+    ${graph(data,item.interval,item.kind,unit,view,item.speed)}
     <div class="actions"><small>Letzte Messung · ${last}</small>
     <button id="edit">Bearbeiten</button>
     <button id="now" ${item.paused || item.busy ? 'disabled' : ''}>${item.busy ? 'Misst …' : 'Jetzt prüfen'}</button>

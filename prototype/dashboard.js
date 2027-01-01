@@ -603,7 +603,10 @@ function startDashboard() {
       if (!document.fullscreenElement) wallMode(false)
     }
   })
-  get('reload').onclick = refresh
+  get('reload').onclick = () => {
+    cachedHistory = null
+    refresh()
+  }
   get('shade').onclick = () => document.body.classList.remove('menu')
   get('fold').onclick = () => {
     const fold = !collapsed.size
@@ -625,6 +628,7 @@ function startDashboard() {
 }
 
 function updateLayout(device,data) {
+  if (!device) activeChart = null
   const title = device ? device.name : pages[page]
   document.title = title + ' · BorstiMon'
   get('alarmCount').textContent = overview.active.length

@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-const schema = `
+var schema = `
 CREATE TABLE IF NOT EXISTS devices (
  id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
  name varchar(64) NOT NULL,
@@ -32,7 +32,7 @@ CREATE TABLE IF NOT EXISTS ping_samples (
  problem text NOT NULL,
  PRIMARY KEY (sensor_id, measured_at)
 );
-CREATE INDEX IF NOT EXISTS ping_expiry ON ping_samples(measured_at);` + snmpSchema + alertSchema + accountSchema + dependencySchema + dashboardSchema
+CREATE INDEX IF NOT EXISTS ping_expiry ON ping_samples(measured_at);` + snmpSchema + alertSchema + accountSchema + dependencySchema + dashboardSchema + pingStore.archiveSchema() + sensorStore.archiveSchema()
 
 type engine struct {
 	db    *sql.DB
@@ -97,18 +97,8 @@ func (e engine) run(ctx context.Context) {
 	slots := make(chan struct{}, 64)
 	var workers sync.WaitGroup
 	defer workers.Wait()
-	var cleanup time.Time
 	for {
-		if time.Now().After(cleanup) {
-			res, err := e.db.ExecContext(ctx, `DELETE FROM ping_samples WHERE ctid IN
-     (SELECT ctid FROM ping_samples WHERE measured_at < now()-interval '7 days' LIMIT 10000)`)
-			cleanup = time.Now().Add(time.Hour)
-			if err != nil {
-				log.Printf("Aufräumen: %v", err)
-			} else if n, _ := res.RowsAffected(); n == 10000 {
-				cleanup = time.Now().Add(time.Second)
-			}
-		}
+
 		if free := cap(slots) - len(slots); free > 0 {
 			jobs, err := e.claim(ctx, free)
 			if err != nil && ctx.Err() == nil {
