@@ -1,7 +1,7 @@
 const get = id => document.getElementById(id)
 const modal = get('modal')
 const states = {
-  ok: 'OK', warn: 'Paketverlust', failed: 'Fehler', paused: 'Pausiert',
+  ok: 'OK', warn: 'Warnung', failed: 'Fehler', paused: 'Pausiert',
   pending: 'Warte auf Messung', emptyDevice: 'Kein Sensor', stale: 'Veraltet'
 }
 const collapsed = new Set()
@@ -19,7 +19,7 @@ function state(item) {
   if (item.stale) return 'stale'
   if (item.problem || item.status === 2 || (item.kind === 'ssh_service' && item.status !== 1)) return 'failed'
   if (item.kind && item.incoming == null) return 'pending'
-  return item.loss ? 'warn' : 'ok'
+  return item.loss || item.webResult?.warning ? 'warn' : 'ok'
 }
 
 function format(value, unit) {
@@ -165,7 +165,7 @@ function render(device, data) {
   configure.onclick = () => sensorPicker(device)
   renderSensors(device, item)
   if (!item) {
-    get('detail').innerHTML = '<div class="empty"><h2>Noch keine Sensoren</h2>Wähle Ping, SNMP oder SSH aus.</div><div class="actions"><button id="removeDevice">Gerät löschen</button></div>'
+    get('detail').innerHTML = '<div class="empty"><h2>Noch keine Sensoren</h2>Wähle Ping, SNMP, SSH oder HTTPS aus.</div><div class="actions"><button id="removeDevice">Gerät löschen</button></div>'
     get('removeDevice').onclick = () => {
       if (confirm('Gerät löschen?')) action('/' + device.id, 'DELETE')
     }
@@ -179,7 +179,7 @@ function render(device, data) {
   const last = item.at ? new Date(item.at).toLocaleString('de-DE') : 'ausstehend'
   const fields = [['Mittelwert', item.avg], ['Minimum', item.min], ['Maximum', item.max], ['Paketverlust', item.loss]]
   get('detail').innerHTML = `<div class="row"><div><small>ICMP · alle ${item.interval} s</small>
-    <h2>Ping <span class="badge ${status}">${states[status]}</span></h2></div>
+    <h2>Ping <span class="badge ${status}">${status === 'warn' ? 'Paketverlust' : states[status]}</span></h2></div>
     <div class="ranges">${[1,24,168].map(value =>
       `<button data-hours="${value}" aria-pressed="${hours === value}">${value === 168 ? '7 Tage' : value + ' Std.'}</button>`).join('')}</div></div>
     <div class="legend">${fields.map(([name,value],index) =>

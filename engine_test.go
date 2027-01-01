@@ -166,6 +166,7 @@ func TestPostgres(t *testing.T) {
 	}
 	call("DELETE", "/1/ping", "", 204)
 	count(0)
+	testWebStorage(t, db, call)
 	call("DELETE", "/1", "", 204)
 	if call("GET", "", "", 200) != "[]" {
 		t.Fatal("Gerät noch vorhanden")

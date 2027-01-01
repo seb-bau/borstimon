@@ -32,6 +32,9 @@ CREATE TABLE IF NOT EXISTS snmp_sensors(
  next_run timestamptz NOT NULL DEFAULT now(), busy_until timestamptz NOT NULL DEFAULT '-infinity',
  baseline jsonb, UNIQUE(device_id,kind,target)
 );
+ALTER TABLE snmp_sensors
+ ADD COLUMN IF NOT EXISTS web_config jsonb,
+ ADD COLUMN IF NOT EXISTS web_result jsonb;
 DO $migration$
 BEGIN
  IF EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='snmp_sensors'::regclass
@@ -40,10 +43,11 @@ BEGIN
    ADD CONSTRAINT snmp_sensors_device_id_fkey FOREIGN KEY(device_id) REFERENCES devices ON DELETE CASCADE;
  END IF;
  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='snmp_sensors'::regclass
-   AND conname='sensor_kind') THEN
+   AND conname='sensor_kind_https') THEN
   ALTER TABLE snmp_sensors DROP CONSTRAINT IF EXISTS snmp_sensors_kind_check,
    DROP CONSTRAINT IF EXISTS snmp_resource_kind,
-   ADD CONSTRAINT sensor_kind CHECK(kind IN ('traffic','oid','cpu','ram','disk','uptime','ssh_cpu','ssh_ram','ssh_disk','ssh_service'));
+   DROP CONSTRAINT IF EXISTS sensor_kind,
+   ADD CONSTRAINT sensor_kind_https CHECK(kind IN ('traffic','oid','cpu','ram','disk','uptime','ssh_cpu','ssh_ram','ssh_disk','ssh_service','certificate','content'));
  END IF;
 END $migration$;
 CREATE TABLE IF NOT EXISTS snmp_samples(
@@ -71,6 +75,7 @@ type counters struct {
 }
 
 type reading struct {
+	web            *webResult
 	capacity, used *float64
 	processors     *int
 	events         [4]*float64
@@ -82,6 +87,7 @@ type reading struct {
 }
 
 type sensorJob struct {
+	web                 webConfig
 	id, generation      int64
 	kind, target, label string
 	speed               uint64
@@ -190,20 +196,31 @@ func (s sensorEngine) save(ctx context.Context, j sensorJob, r reading) error {
 		}
 		baseline = string(raw)
 	}
+	var result any
+	if r.web != nil {
+		raw, err := json.Marshal(r.web)
+		if err != nil {
+			return err
+		}
+		result = string(raw)
+	}
 	_, err := s.db.ExecContext(ctx, `WITH finished AS (
- UPDATE snmp_sensors SET baseline=$3,busy_until='-infinity',
+ UPDATE snmp_sensors SET web_result=$16,baseline=$3,busy_until='-infinity',
  next_run=CASE WHEN baseline IS NULL AND $3::jsonb IS NOT NULL THEN now()+interval '3 seconds' ELSE next_run END
  WHERE id=$1 AND generation=$2 AND NOT paused RETURNING id)
  INSERT INTO snmp_samples(sensor_id,measured_at,incoming,outgoing,status,problem,in_errors,out_errors,in_discards,out_discards,capacity_bytes,used_bytes,processors)
- SELECT id,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15 FROM finished`, j.id, j.generation, baseline, r.at, r.in, r.out, r.status, r.problem, r.events[0], r.events[1], r.events[2], r.events[3], r.capacity, r.used, r.processors)
+ SELECT id,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15 FROM finished`, j.id, j.generation, baseline, r.at, r.in, r.out, r.status, r.problem, r.events[0], r.events[1], r.events[2], r.events[3], r.capacity, r.used, r.processors, result)
 	return err
 }
 
-func (s sensorEngine) pollDevice(ctx context.Context, id int64, linux bool) error {
+const sensorBatch = `(CASE WHEN starts_with(kind,'ssh_') THEN -1
+ WHEN kind IN ('certificate','content') THEN id ELSE 0 END)`
+
+func (s sensorEngine) pollDevice(ctx context.Context, id, batchID int64) error {
 	rows, err := s.db.QueryContext(ctx, `UPDATE snmp_sensors SET
  busy_until=now()+interval '25 seconds',generation=generation+1,next_run=now()+interval_s*interval '1 second'
- WHERE device_id=$1 AND starts_with(kind,'ssh_')=$2 AND NOT paused AND next_run<=now() AND busy_until<=now()
- RETURNING id,generation,kind,target,label,speed,baseline`, id, linux)
+ WHERE device_id=$1 AND `+sensorBatch+`=$2 AND NOT paused AND next_run<=now() AND busy_until<=now()
+ RETURNING id,generation,kind,target,label,speed,baseline,web_config`, id, batchID)
 	if err != nil {
 		return err
 	}
@@ -211,9 +228,14 @@ func (s sensorEngine) pollDevice(ctx context.Context, id int64, linux bool) erro
 	var jobs []sensorJob
 	for rows.Next() {
 		var j sensorJob
-		var raw []byte
-		if err := rows.Scan(&j.id, &j.generation, &j.kind, &j.target, &j.label, &j.speed, &raw); err != nil {
+		var raw, web []byte
+		if err := rows.Scan(&j.id, &j.generation, &j.kind, &j.target, &j.label, &j.speed, &raw, &web); err != nil {
 			return err
+		}
+		if len(web) > 0 {
+			if err := json.Unmarshal(web, &j.web); err != nil {
+				return err
+			}
 		}
 		if len(raw) > 0 {
 			if err := json.Unmarshal(raw, &j.previous); err != nil {
@@ -225,7 +247,10 @@ func (s sensorEngine) pollDevice(ctx context.Context, id int64, linux bool) erro
 	if rows.Err() != nil || len(jobs) == 0 {
 		return rows.Err()
 	}
-	if linux {
+	if batchID > 0 {
+		return s.pollWeb(ctx, id, jobs[0])
+	}
+	if batchID < 0 {
 		return s.pollLinux(ctx, id, jobs)
 	}
 	network, cancel := context.WithTimeout(ctx, 12*time.Second)
@@ -304,7 +329,7 @@ func (s sensorEngine) run(ctx context.Context) {
 		if free == 0 {
 			continue
 		}
-		rows, err := s.db.QueryContext(ctx, `SELECT device_id,starts_with(kind,'ssh_') FROM snmp_sensors
+		rows, err := s.db.QueryContext(ctx, `SELECT device_id,`+sensorBatch+` FROM snmp_sensors
    WHERE NOT paused AND next_run<=now() AND busy_until<=now()
    GROUP BY 1,2 ORDER BY min(next_run) LIMIT $1`, free)
 		if err != nil {
@@ -313,8 +338,8 @@ func (s sensorEngine) run(ctx context.Context) {
 		}
 		for rows.Next() {
 			var id int64
-			var linux bool
-			if err := rows.Scan(&id, &linux); err != nil {
+			var batchID int64
+			if err := rows.Scan(&id, &batchID); err != nil {
 				log.Printf("Sensorplanung: %v", err)
 				break
 			}
@@ -323,7 +348,7 @@ func (s sensorEngine) run(ctx context.Context) {
 			go func() {
 				defer wg.Done()
 				defer func() { <-slots }()
-				if err := s.pollDevice(ctx, id, linux); err != nil && ctx.Err() == nil {
+				if err := s.pollDevice(ctx, id, batchID); err != nil && ctx.Err() == nil {
 					log.Printf("Sensoren für Gerät %d: %v", id, err)
 				}
 			}()

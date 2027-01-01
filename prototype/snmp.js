@@ -64,6 +64,7 @@ function resourceStats(item) {
 
 function sensorTitle(item) {
   if (!item.kind) return 'Ping'
+  if (webNames[item.kind]) return webNames[item.kind] + ' · ' + item.target
   const kind = item.kind.replace(/^ssh_/,'')
   if (kind === 'service') return item.label
   if (kind === 'disk') return 'Festplatte · ' + item.label
@@ -91,11 +92,12 @@ function renderSensors(device, selectedItem) {
     row.className = 'sensor live-row'
     row.setAttribute('aria-pressed', item === selectedItem)
     const label = textElement('span', sensorTitle(item))
-    label.append(textElement('small', !item.kind ? 'ICMP' : linuxNames[item.kind] ? 'SSH · ' + linuxNames[item.kind] : 'SNMPv2c · ' +
+    label.append(textElement('small', !item.kind ? 'ICMP' : webNames[item.kind] ? 'HTTPS' : linuxNames[item.kind] ? 'SSH · ' + linuxNames[item.kind] : 'SNMPv2c · ' +
       (resourceNames[item.kind] || (item.kind === 'traffic' ? 'Port ' : '') + item.target)))
-    const badge = textElement('span', states[status])
+    const badge = textElement('span', !item.kind && status === 'warn' ? 'Paketverlust' : states[status])
     badge.className = 'badge ' + status
     const value = item.kind === 'traffic' ? '↓ ' + bandwidth(item.incoming) + '  ↑ ' + bandwidth(item.outgoing)
+      : webUnits[item.kind] ? format(item.incoming,webUnits[item.kind])
       : item.kind === 'uptime' ? duration(item.incoming)
       : item.kind === 'ssh_service' ? serviceStates[item.status] || '—'
       : item.kind ? format(item.incoming,resourceNames[item.kind] || linuxNames[item.kind] ? '%' : '') : format(item.avg,'ms')
@@ -117,6 +119,9 @@ function sensorPicker(device) {
     <div class="protocols"><div><h3>SSH · Linux</h3>
     ${Object.entries(linuxNames).map(([kind,name]) =>
       `<button type="button" data-linux="${kind}">${name}</button>`).join('')}
+    <h3>HTTPS</h3>
+    ${Object.entries(webNames).map(([kind,name]) =>
+      `<button type="button" data-web="${kind}">${name}</button>`).join('')}
     </div><div><h3>SNMPv2c</h3>
     ${Object.entries(resourceNames).map(([kind,name]) =>
       `<button type="button" data-resource="${kind}">${name}</button>`).join('')}
@@ -124,6 +129,9 @@ function sensorPicker(device) {
     <button type="button" id="pickOID">OID im Browser auswählen</button>
     </div></div></div>`, () => {})
   modal.classList.add('wide')
+  for (const button of modal.querySelectorAll('[data-web]')) {
+    button.onclick = () => webDialog(device,button.dataset.web)
+  }
   for (const button of modal.querySelectorAll('[data-linux]')) {
     button.onclick = () => pickLinux(device,button.dataset.linux)
   }
@@ -396,7 +404,7 @@ function renderSensor(device, item, data) {
   const views = {rate:'Traffic',usage:'Auslastung',errors:'Fehler',discards:'Verworfen'}
   const view = traffic ? trafficView : 'rate'
   const uptimeHours = item.kind === 'uptime' && data.points.some(point => point.incoming >= 3600)
-  const unit = item.kind === 'uptime' ? (uptimeHours ? 'h' : 's') : resourceNames[item.kind] || linuxNames[item.kind] ? '%' : {usage:'%',errors:'Fehler/s',discards:'Pakete/s'}[view]
+  const unit = webUnits[item.kind] || (item.kind === 'uptime' ? (uptimeHours ? 'h' : 's') : resourceNames[item.kind] || linuxNames[item.kind] ? '%' : {usage:'%',errors:'Fehler/s',discards:'Pakete/s'}[view])
   const channels = row => {
     if (uptimeHours) return [row.incoming == null ? null : row.incoming / 3600, null]
     if (view === 'errors') return [row.inErrors,row.outErrors]
@@ -417,8 +425,8 @@ function renderSensor(device, item, data) {
     ${view === 'rate' ? `<div><span>Gesamt</span><strong>${bandwidth(total)}</strong></div>` : ''}
     <div><span>Port</span><strong>${portState}</strong></div>
     <div><span>Geschwindigkeit</span><strong>${bandwidth(item.speed || null)}</strong></div>`
-    : resourceStats(item)
-  get('detail').innerHTML = `<div class="row"><div><small>${linuxNames[item.kind] ? 'SSH' : 'SNMPv2c'} · alle ${item.interval} s</small>
+    : webNames[item.kind] ? '' : resourceStats(item)
+  get('detail').innerHTML = `<div class="row"><div><small>${webNames[item.kind] ? 'HTTPS' : linuxNames[item.kind] ? 'SSH' : 'SNMPv2c'} · alle ${item.interval} s</small>
     <h2><span id="sensorTitle"></span><span class="badge ${status}">${states[status]}</span></h2></div>
     <div class="ranges">${[1,24,168].map(value =>
       `<button data-hours="${value}" aria-pressed="${hours === value}">${value === 168 ? '7 Tage' : value + ' Std.'}</button>`).join('')}</div></div>
@@ -431,6 +439,7 @@ function renderSensor(device, item, data) {
     <button id="now" ${item.paused || item.busy ? 'disabled' : ''}>${item.busy ? 'Misst …' : 'Jetzt prüfen'}</button>
     <button id="pause">${item.paused ? 'Fortsetzen' : 'Pausieren'}</button>
     <button id="remove">Sensor löschen</button></div>`
+  if (webNames[item.kind]) renderWebStats(item)
   get('sensorTitle').textContent = sensorTitle(item)
   get('problem').textContent = item.problem || (traffic && !item.paused && item.incoming == null ? 'Die Datenrate erscheint nach zwei gültigen Messungen.' : '')
   document.querySelectorAll('[data-hours]').forEach(button => {
@@ -443,6 +452,7 @@ function renderSensor(device, item, data) {
     }
   })
   get('edit').onclick = () => {
+    if (webNames[item.kind]) return webDialog(device,item.kind,item)
     dialog(sensorTitle(item), intervalSelect + '<div class="actions"><button class="primary">Speichern</button></div>',
       fields => action(path,'PUT',{interval:Number(fields.get('interval')),paused:item.paused}))
     get('interval').value = item.interval

@@ -213,3 +213,11 @@ dialog.wide { width: min(94vw, 790px) }
   .live-row > span:last-child { display: none }
   .tools button { padding: 8px; font-size: 13px }
 }
+
+.loginFields.limits { grid-template-columns: repeat(2,minmax(0,1fr)) }
+#webPreview { display: block; padding: 12px; margin-bottom: 14px; border-radius: 8px; background: #edf3fa }
+#webPreview.ok { color: #087153; background: #e0f7ef }
+#webPreview.warn { color: #8b4900; background: #fff0cf }
+#webPreview.failed { color: #92253c; background: #ffe6eb }
+#webPreview strong { display: block; margin-bottom: 4px }
+#detail .legend + p:not(#problem) { color: var(--muted); margin: -10px 0 16px }
