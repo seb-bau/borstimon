@@ -505,7 +505,7 @@ function drawOverview() {
   const deviceRows = devices.map(device => ({device,status:device.blocker ? 'blocked' : deviceState(device)}))
   get('filters').hidden = page === 'dashboard'
   get('openAlerts').hidden = !account.admin || page !== 'alarms'
-  get('addDevice').hidden = !account.admin || !['devices','dashboard'].includes(page)
+  get('inventoryTools').hidden = !account.admin || !['devices','dashboard'].includes(page)
   get('pageName').textContent = get('path').textContent = pages[page]
   const groups = new Set(devices.map(d => d.group)).size
   get('subtitle').textContent = devices.length + (devices.length === 1 ? ' Gerät' : ' Geräte') + ' in ' + groups + (groups === 1 ? ' Gruppe' : ' Gruppen')
@@ -542,6 +542,8 @@ function deviceActions(device) {
   dialog(device.name,'<div class="picker" id="deviceActions"></div>',() => {})
   const box = get('deviceActions')
   box.append(alertButton('Gerät bearbeiten',() => deviceDialog(device)),
+    alertButton('Vorlage anwenden',() => openTemplates(device)),
+    alertButton('Als Vorlage speichern',() => editTemplate(null,device)),
     alertButton('Klonen',() => deviceDialog(device,true)),
     alertButton('Alarmregeln',() => openAlerts('rules','d:' + device.id)),
     alertButton('Wartungsfenster',() => openAlerts('windows','d:' + device.id)),
@@ -572,6 +574,8 @@ function profileMenu(open) {
 function startDashboard() {
   get('identity').replaceChildren(textElement('strong',account.username),textElement('small',account.admin ? 'Administrator' : 'Leserechte'))
   get('avatar').textContent = account.username.slice(0,2).toUpperCase()
+  get('openTemplates').onclick = () => openTemplates()
+  get('openDiscovery').onclick = openDiscovery
   get('profile').onclick = () => profileMenu(get('accountMenu').hidden)
   document.addEventListener('click',event => {
     if (!get('profile').contains(event.target)) profileMenu(false)

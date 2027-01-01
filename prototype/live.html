@@ -13,6 +13,7 @@
   <script defer src="accounts.js"></script>
   <script defer src="dashboard.js"></script>
   <script defer src="history.js"></script>
+  <script defer src="discovery.js"></script>
   <script defer src="live.js"></script>
 </head>
 <body class="signedOut">
@@ -65,7 +66,11 @@
       <div id="overview">
         <div class="pageTitle">
           <div><h1 id="pageName">Dashboard</h1><p id="subtitle"></p></div>
-          <button class="primary" id="addDevice" data-icon="plus">Gerät hinzufügen</button>
+          <div class="tools" id="inventoryTools" hidden>
+            <button id="openTemplates" data-icon="folder">Vorlagen</button>
+            <button id="openDiscovery" data-icon="search">Geräte erkennen<span id="discoveryCount" hidden></span></button>
+            <button class="primary" id="addDevice" data-icon="plus">Gerät hinzufügen</button>
+          </div>
           <button class="primary" id="openAlerts" hidden data-icon="settings">Benachrichtigungen</button>
         </div>
         <div id="filters" hidden>
