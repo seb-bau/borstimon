@@ -27,6 +27,7 @@ jobs:
           go vet ./...
           go build -o borstimon .
           node --check prototype/live.js
+          node --check prototype/history.js
           node --check prototype/dashboard.js
           node --check prototype/accounts.js
           node --check prototype/snmp.js

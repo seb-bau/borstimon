@@ -55,7 +55,31 @@ Nach der Anmeldung öffnet sich das **Dashboard**. Die Kacheln zählen Sensoren.
 
 Der Sensor sendet pro Messung drei Pakete über das lokale Programm `ping`. Du kannst ein Intervall von 30, 60 oder 300 Sekunden wählen. Eine fehlende Antwort auf alle drei Pakete ergibt 100 % Verlust und keine Latenz. Lokale Fehler wie fehlende ICMP-Rechte erhalten einen eigenen Fehlertext ohne erfundene Messwerte.
 
-PostgreSQL hält die Rohdaten sieben Tage vor. Für die Graphen bildet die API Mittelwerte über 5 Sekunden, 5 Minuten oder 30 Minuten, je nach gewähltem Zeitraum. Pausieren erhält die Historie. Löschen entfernt die zugehörigen Messwerte.
+## Langzeitarchiv und Graphen
+
+Öffne einen Sensor und wähle **1 Std.**, **24 Std.**, **7 Tage**, **30 Tage**, **1 Jahr** oder **5 Jahre**. Die Linie zeigt den Mittelwert je Zeitabschnitt. Die Schattierung zeigt die Spanne vom kleinsten bis zum größten Wert. Die Tabelle darunter fasst den gewählten Zeitraum zusammen. Bewege die Maus über den Graphen oder tippe auf einen Punkt, um das einzelne Intervall zu prüfen. Bei Tastaturbedienung wählst du den Graphen mit Tab und wechselst mit den Pfeiltasten zwischen Messpunkten. Mit **Esc** oder **Gesamtwerte** kehrst du zur Zusammenfassung zurück.
+
+Die gespeicherte Auflösung richtet sich nach dem Alter der Messwerte.
+
+| Alter | Gespeicherte Messwerte |
+| --- | --- |
+| Bis 7 Tage | Einzelmessungen im eingestellten Sensorintervall |
+| Über 7 bis 30 Tage | 5-Minuten-Werte |
+| Über 30 Tage bis 1 Jahr | Stundenwerte |
+| Über 1 bis 5 Jahre | Tageswerte |
+| Über 5 Jahre | Löschen nach Ablauf des vollständigen UTC-Tages |
+
+Für die Ansichten bis einschließlich 7 Tage fasst BorstiMon die Einzelmessungen zur Anzeige wie bisher über 5 Sekunden, 5 Minuten oder 30 Minuten zusammen. Die Ansichten für 30 Tage, 1 Jahr und 5 Jahre verwenden durchgehend 5 Minuten, 1 Stunde und 1 Tag. Zeitabschnitte beginnen an festen UTC-Grenzen. Der erste angezeigte Langzeitabschnitt beginnt an der vorherigen Intervallgrenze. Jahreszeiträume berücksichtigen Schalttage.
+
+BorstiMon verdichtet die numerischen Graphenwerte für Ping, SNMP, SSH und HTTPS getrennt nach Sensor und Kanal. Beim Ping kommen die Extremwerte aus den einzelnen Paketlaufzeiten. Der Mittelwert gewichtet jede erfolgreiche Ping-Messung gleich. Paketverlust wird unabhängig davon berechnet. Für Traffic bleiben Empfang, Versand, Fehler und verworfene Pakete getrennt. Nur vorhandene Werte zählen zum Durchschnitt. Eine fehlende Messung zählt also nicht als null. Textliche Fehlerdetails und Antwortinhalte gehören nicht zum Langzeitarchiv. Für das Alarmprotokoll gelten weiterhin 30 Tage.
+
+### Betrieb und Updates
+
+Beim Start legt der Dienst die Tabellen `ping_archive` und `snmp_archive` in PostgreSQL an. Es ist kein zusätzlicher Dienst erforderlich. Vorhandene Rohdaten fließen automatisch ins Archiv ein, sobald sie das entsprechende Alter erreichen. Bereits vor dem Update gelöschte Messwerte lassen sich nicht rekonstruieren.
+
+Die Verdichtung läuft im Hintergrund beim Start und danach im Minutentakt. Bei Rückstand folgen kleinere Verarbeitungsschritte direkt aufeinander. Der Dienst verarbeitet nur abgeschlossene Zeitabschnitte und schreibt die Zusammenfassung in derselben Datenbanktransaktion, in der er die Ausgangsdaten entfernt. Bei Fehlern bleiben die Ausgangsdaten erhalten. Das Dienstprotokoll meldet Fehler unter `Archivierung`. Die Anzeige liest auch noch nicht verdichtete Werte. Speichere bei der Sicherung die gesamte PostgreSQL-Datenbank einschließlich der Archivtabellen.
+
+Pausieren erhält die Historie innerhalb der Aufbewahrungsfristen. Beim Löschen eines Geräts oder Sensors werden auch dessen Archivwerte entfernt.
 
 ## Geräte verwalten
 

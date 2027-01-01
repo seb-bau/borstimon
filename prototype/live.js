@@ -42,55 +42,8 @@ function message(error, target = get('error')) {
   target.textContent = !error ? '' : error instanceof TypeError || error.name === 'TimeoutError' ? 'Der Monitoring-Server ist nicht erreichbar.' : error.message
 }
 
-function graph(data, interval, kind, customUnit) {
-  const end = Date.parse(data.now)
-  const span = hours * 3600000
-  const gap = Math.max(interval * 2.2, {1: 10, 24: 600, 168: 3600}[hours]) * 1000
-  const keys = kind === 'traffic' ? ['incoming','outgoing'] : [kind ? 'incoming' : metric]
-  const trafficPeak = Math.max(0, ...data.points.map(point => Math.max(point.incoming || 0,point.outgoing || 0)))
-  const scale = trafficPeak >= 1e9 ? 3 : trafficPeak >= 1e6 ? 2 : trafficPeak >= 1000 ? 1 : 0
-  const unit = customUnit || (kind === 'traffic' ? ['bit/s','kbit/s','Mbit/s','Gbit/s'][scale] : kind ? '' : metric === 'avg' ? 'ms' : '%')
-  const divisor = kind === 'traffic' && !customUnit ? 1000 ** scale : 1
-  const peak = Math.max(.001, ...data.points.flatMap(point => keys.map(key => Math.abs(point[key] || 0) / divisor)))
-  const maximum = unit === '%' ? 100 : peak * 1.1
-  const minimum = data.points.some(point => keys.some(key => point[key] < 0)) ? -maximum : 0
-  const paths = []
-  for (const key of keys) {
-    const color = key === 'outgoing' ? 'var(--secondary)' : 'var(--accent)'
-    let previous
-    for (const point of data.points) {
-      if (point[key] == null) {
-        previous = null
-        continue
-      }
-      const value = point[key] / divisor
-      const time = Date.parse(point.at)
-      const x = (1 - (end - time) / span) * 900
-      const y = 172 * (maximum - value) / (maximum - minimum)
-      if (previous && time - previous.time <= gap) {
-        paths.push(`<path d="M${previous.x} ${previous.y}L${x} ${y}" stroke="${color}" stroke-width="2" vector-effect="non-scaling-stroke"/>`)
-      }
-      const title = new Date(time).toLocaleString('de-DE') + ' · ' + (kind === 'traffic' ? (key === 'incoming' ? 'Empfang ' : 'Versand ') + (customUnit ? format(value,unit) : bandwidth(point[key])) : format(value, unit))
-      paths.push(`<circle cx="${x}" cy="${y}" r="2.3" fill="${color}"><title>${title}</title></circle>`)
-      previous = { x, y, time }
-    }
-  }
-  if (!paths.length) return '<div class="empty">Noch keine Messwerte für diesen Zeitraum.</div>'
-  const times = [1, .75, .5, .25, 0].map(part => {
-    const date = new Date(end - part * span)
-    const options = hours === 168 ? { day: '2-digit', month: '2-digit' } : { hour: '2-digit', minute: '2-digit' }
-    return '<span>' + date.toLocaleString('de-DE', options) + '</span>'
-  })
-  return `<div class="chart">
-    <div class="scale"><span>${format(maximum, unit)}</span><span>${format((maximum + minimum) / 2, unit)}</span><span>${format(minimum, unit)}</span></div>
-    <svg viewBox="0 0 900 172" preserveAspectRatio="none" aria-label="Messverlauf">
-      <path d="M0 0H900 M0 86H900 M0 172H900" stroke="var(--line)" stroke-dasharray="4 4"/>
-      ${paths.join('')}
-    </svg>
-    <div class="time">${times.join('')}</div></div>`
-}
-
 function render(device, data) {
+  activeChart = null
   const item = selectedSensor(device)
   get('list').hidden = true
   get('path').textContent = device ? 'Geräte / ' + device.group : 'Geräte'
@@ -141,8 +94,7 @@ function render(device, data) {
   const fields = [['Mittelwert', item.avg], ['Minimum', item.min], ['Maximum', item.max], ['Paketverlust', item.loss]]
   get('detail').innerHTML = `<div class="row"><div><small>ICMP · alle ${item.interval} s</small>
     <h2>Ping <span class="badge ${status}">${status === 'warn' && item.loss ? 'Paketverlust' : states[status]}</span></h2></div>
-    <div class="ranges">${[1,24,168].map(value =>
-      `<button data-hours="${value}" aria-pressed="${hours === value}">${value === 168 ? '7 Tage' : value + ' Std.'}</button>`).join('')}</div></div>
+    ${rangeButtons()}</div>
     <div class="legend">${fields.map(([name,value],index) =>
       `<div><span>${name}</span><strong>${format(value,index === 3 ? '%' : 'ms')}</strong></div>`).join('')}</div>
     <p id="problem"></p>
@@ -198,16 +150,17 @@ async function refresh() {
       activeSensor = null
       history.replaceState(null,'','#' + item.id)
     }
-    const suffix = sensor?.kind ? '&sensor=' + sensor.id : ''
-    const data = sensor ? await request(`/${item.id}/history?hours=${hours}${suffix}`) : null
+    const data = sensor ? await loadHistory(item,sensor) : null
     if (current !== generation) return
-    const signature = JSON.stringify([items,dashboard,data?.points,location.hash,activeSensor,hours,metric,trafficView])
+    const signature = JSON.stringify([items,dashboard,data?.now,location.hash,activeSensor,hours,metric,trafficView])
     devices = items
     overview = dashboard
     favorites = new Set(dashboard.favorites.map(f => f.device ? 'd' + f.device : 's' + f.source))
     if (signature !== lastView || Date.now()-lastDraw >= 60000) {
       const focus = document.activeElement
+      const time = focus?.id === 'historyPlot' ? activeChart?.times[activeChart.index] : null
       updateLayout(item,data)
+      if (item && time != null && activeChart) inspectPoint(nearestTime(activeChart.times,time))
       if (focus?.id && !focus.isConnected) get(focus.id)?.focus({ preventScroll: true })
       lastView = signature
       lastDraw = Date.now()
@@ -352,4 +305,5 @@ async function poll() {
   setTimeout(poll, 4000)
 }
 for (const el of document.querySelectorAll('[data-icon]')) el.prepend(icon(el.dataset.icon))
+setupHistory()
 startSession()
