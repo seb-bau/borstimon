@@ -329,6 +329,7 @@ func (s sensorEngine) add(w http.ResponseWriter, r *http.Request) {
 const snmpInventory = `
  'port',COALESCE(c.port,g.port),'groupPort',g.port,'ownAccess',c.device_id IS NOT NULL,'sensors',COALESCE((
  SELECT json_agg(json_build_object(
+ 'alarm',(SELECT max(level) FROM alert_states WHERE source=t.id),
  'webConfig',t.web_config,'webResult',t.web_result,
  'id',t.id,'kind',t.kind,'label',t.label,'target',t.target,'speed',t.speed,
  'interval',t.interval_s,'paused',t.paused,'busy',t.busy_until>now(),

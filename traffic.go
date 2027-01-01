@@ -207,9 +207,13 @@ func (s sensorEngine) save(ctx context.Context, j sensorJob, r reading) error {
 	_, err := s.db.ExecContext(ctx, `WITH finished AS (
  UPDATE snmp_sensors SET web_result=$16,baseline=$3,busy_until='-infinity',
  next_run=CASE WHEN baseline IS NULL AND $3::jsonb IS NOT NULL THEN now()+interval '3 seconds' ELSE next_run END
- WHERE id=$1 AND generation=$2 AND NOT paused RETURNING id)
+ WHERE id=$1 AND generation=$2 AND NOT paused RETURNING id), recorded AS (
  INSERT INTO snmp_samples(sensor_id,measured_at,incoming,outgoing,status,problem,in_errors,out_errors,in_discards,out_discards,capacity_bytes,used_bytes,processors)
- SELECT id,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15 FROM finished`, j.id, j.generation, baseline, r.at, r.in, r.out, r.status, r.problem, r.events[0], r.events[1], r.events[2], r.events[3], r.capacity, r.used, r.processors, result)
+ SELECT id,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15 FROM finished
+ RETURNING sensor_id,measured_at,incoming,outgoing,status,problem)
+ INSERT INTO alert_inputs(sensor_id,measured,value,secondary,status,problem,warning)
+ SELECT sensor_id,measured_at,incoming,outgoing,status,problem,coalesce(($16::jsonb->>'warning')::boolean,false)
+ FROM recorded`, j.id, j.generation, baseline, r.at, r.in, r.out, r.status, r.problem, r.events[0], r.events[1], r.events[2], r.events[3], r.capacity, r.used, r.processors, result)
 	return err
 }
 
