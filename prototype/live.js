@@ -171,6 +171,8 @@ function render(device, data) {
   configure.onclick = () => sensorPicker(device)
   renderSensors(device, item)
   get('device').querySelector('.tools').insertBefore(alertButton('Alarmregeln',() => openAlerts('rules','d:' + device.id)),configure)
+  const tools = get('device').querySelector('.tools')
+  tools.prepend(alertButton('Gerät bearbeiten',() => deviceDialog(device)),alertButton('Klonen',() => deviceDialog(device,true)))
   if (device.maintenance) {
     const maintenance = alertButton('Wartung aktiv',() => openAlerts('windows','d:' + device.id))
     maintenance.className = 'maintenance'
@@ -290,28 +292,45 @@ function dialog(title, fields, submit) {
 }
 
 function addDevice() {
-  dialog('Gerät hinzufügen', `<label>Gerätename<input name="name" required maxlength="64" placeholder="Webserver 01"></label>
+  deviceDialog()
+}
+
+function deviceDialog(device,clone = false) {
+  const edit = device && !clone
+  const path = device ? '/' + device.id + (clone ? '/clone' : '') : ''
+  dialog(clone ? 'Gerät klonen' : edit ? 'Gerät bearbeiten' : 'Gerät hinzufügen', `<label>Gerätename<input name="name" required maxlength="64" placeholder="Webserver 01"></label>
     <label>IP-Adresse oder DNS-Name<input name="address" required maxlength="253" placeholder="127.0.0.1"></label>
     <label>Gruppe<input name="group" list="groups" required maxlength="48" value="Server"></label>
     <datalist id="groups"></datalist><small id="groupInfo"></small>
-    <div class="actions"><button value="save">Speichern</button>
-    <button value="add" class="primary">Speichern und Sensor hinzufügen</button></div>`,
+    ${clone ? '<p>Alle Sensoren starten pausiert. Die Kopie erbt die Zugänge und Alarmregeln der Zielgruppe. Eigene Zugänge, SSH-Hostschlüssel und Messwerte werden nicht kopiert.</p>' : ''}
+    ${edit ? '<small>Zum Verschieben einfach die Gruppe ändern. Leere Gruppen werden mit ihren Zugängen, Regeln und Wartungsfenstern entfernt.</small>' : ''}
+    <div class="actions"><button value="save" class="primary">${clone ? 'Klonen' : 'Speichern'}</button>
+    ${device ? '' : '<button value="add">Speichern und Sensor hinzufügen</button>'}</div>`,
     (fields, next) => {
       const body = Object.fromEntries(fields)
-      action('', 'POST', body, ({ id, port, sshPort }) => {
+      if (edit && body.address.trim() !== device.address &&
+          !confirm('Adresse ändern? Eigene SNMP- und SSH-Zugänge sowie Hostschlüssel werden entfernt. Alle Sensoren außer Ping werden pausiert. Die Historie bleibt erhalten.')) return
+      if (edit && body.group.trim() !== device.group && devices.filter(item => item.group === device.group).length === 1 &&
+          !confirm('Das letzte Gerät verlässt die Gruppe. Ihre Zugänge, Alarmregeln und Wartungsfenster werden gelöscht. Fortfahren?')) return
+      action(path, edit ? 'PUT' : 'POST', body, ({ id, port, sshPort }) => {
         get('search').value = ''
         collapsed.delete(body.group.trim())
         selected = id
         location.hash = String(id)
         document.body.classList.remove('menu')
         activeSensor = null
-        const device = { ...body, id, group: body.group.trim(), port, groupPort: port, sshPort, sshGroupPort:sshPort, sensors: [] }
-        if (!devices.some(item => item.id === id)) devices.push(device)
-        if (next === 'add') sensorPicker(device)
+        const created = { ...body, id, group: body.group.trim(), port, groupPort: port, sshPort, sshGroupPort:sshPort, sensors: [] }
+        if (!devices.some(item => item.id === id)) devices.push(created)
+        if (next === 'add') sensorPicker(created)
       })
     })
   for (const group of new Set(devices.map(item => item.group))) get('groups').append(new Option(group))
   const input = modal.querySelector('[name=group]')
+  if (device) {
+    input.value = device.group
+    modal.querySelector('[name=name]').value = clone ? (device.name.slice(0,56) + ' · Kopie') : device.name
+    modal.querySelector('[name=address]').value = clone ? '' : device.address
+  }
   input.oninput = () => {
     const member = devices.find(item => item.group === input.value.trim())
     const protocols = [member?.groupPort && 'SNMP',member?.sshGroupPort && 'SSH'].filter(Boolean)

@@ -47,6 +47,14 @@ Der Sensor sendet pro Messung drei Pakete über das lokale Programm `ping`. Du k
 
 PostgreSQL hält die Rohdaten sieben Tage vor. Für die Graphen bildet die API Mittelwerte über 5 Sekunden, 5 Minuten oder 30 Minuten, je nach gewähltem Zeitraum. Pausieren erhält die Historie. Löschen entfernt die zugehörigen Messwerte.
 
+## Geräte verwalten
+
+Über **Gerät bearbeiten** änderst du den Namen, die Adresse oder die Gruppe. Du kannst einen vorhandenen Gruppennamen wählen oder einen neuen eingeben. Beim Verschieben bleiben eigene Zugänge und Geräteregeln erhalten. Geerbte Einstellungen kommen aus der Zielgruppe. Fehlen Zugang oder SSH-Hostbestätigung, pausieren die betroffenen Sensoren. Verlässt das letzte Gerät eine Gruppe, werden deren Einstellungen und Wartungsfenster entfernt.
+
+Eine neue Adresse entfernt die eigenen SNMP- und SSH-Zugänge sowie die bestätigten Hostschlüssel. Alle Sensoren außer Ping pausieren bis zur manuellen Freigabe. Die Historie bleibt erhalten. Bei einem Wechsel von Adresse oder Gruppe beginnt die Alarmbewertung neu. Prüfe vor dem Fortsetzen die geerbten Zugänge, SSH-Hostschlüssel, Schnittstellen und Laufwerke.
+
+**Klonen** übernimmt alle Sensoren mit ihren Intervallen und Einstellungen. Die Sensoren starten pausiert und ohne Messwerte. Eigene Zugänge, Hostschlüssel, Geräteregeln und Wartungsfenster werden nicht kopiert. Für Klone und Adressänderungen gilt, dass HTTPS-Sensoren mit der bisherigen Geräteadresse als Host der neuen Adresse folgen. Abweichende virtuelle Hostnamen bleiben erhalten.
+
 ## Alarme und Benachrichtigungen
 
 Öffne **Alarme** in der Kopfzeile. **Aktive Alarme** zeigt die aktuelle Stufe, die Ursache und die Herkunft der Regel. **Anzeigen** öffnet den Sensor. Das **Protokoll** zeigt die letzten 100 Zustandswechsel einschließlich Versandstatus. BorstiMon bewahrt die Ereignisse 30 Tage auf.

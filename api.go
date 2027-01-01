@@ -11,8 +11,6 @@ import (
 	"net/http"
 	"path/filepath"
 	"strconv"
-	"strings"
-	"unicode/utf8"
 )
 
 const inventory = `
@@ -86,21 +84,6 @@ func routes(db *sql.DB, web string, key []byte) http.Handler {
 	mux.HandleFunc("GET /api/devices", func(w http.ResponseWriter, r *http.Request) {
 		rowJSON(w, db.QueryRowContext(r.Context(), inventory))
 	})
-	mux.HandleFunc("POST /api/devices", func(w http.ResponseWriter, r *http.Request) {
-		var input struct{ Name, Address, Group string }
-		if !decode(w, r, &input) {
-			return
-		}
-		name := strings.TrimSpace(input.Name)
-		address := strings.TrimSpace(input.Address)
-		group := strings.TrimSpace(input.Group)
-		if !validTarget(address) || name == "" || group == "" || utf8.RuneCountInString(name) > 64 || utf8.RuneCountInString(group) > 48 || strings.ContainsRune(name+group, 0) {
-			http.Error(w, "Bitte Namen, Gruppe und eine gültige IP-Adresse oder einen DNS-Namen angeben.", 400)
-			return
-		}
-		rowJSON(w, db.QueryRowContext(r.Context(), `INSERT INTO devices(name,address,group_name) VALUES($1,$2,$3) RETURNING json_build_object('id',id,'port',(SELECT port FROM snmp_groups WHERE group_name=$3),
-    'sshPort',(SELECT port FROM ssh_groups WHERE group_name=$3))`, name, address, group))
-	})
 	deviceRoute := func(pattern string, handle http.HandlerFunc) {
 		mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
 			id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
@@ -113,6 +96,9 @@ func routes(db *sql.DB, web string, key []byte) http.Handler {
 	}
 	service := sensorEngine{db, key}
 	service.alertRoutes(mux)
+	mux.HandleFunc("POST /api/devices", service.saveDevice)
+	deviceRoute("PUT /api/devices/{id}", service.saveDevice)
+	deviceRoute("POST /api/devices/{id}/clone", service.saveDevice)
 	deviceRoute("POST /api/devices/{id}/https/test", service.webSensor)
 	deviceRoute("POST /api/devices/{id}/https", service.webSensor)
 	deviceRoute("PUT /api/devices/{id}/https/{sensor}", service.webSensor)

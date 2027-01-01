@@ -1,0 +1,159 @@
+package main
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"strconv"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/lib/pq"
+)
+
+type deviceInput struct {
+	Name, Address, Group string
+}
+
+func (s sensorEngine) saveDevice(w http.ResponseWriter, r *http.Request) {
+	var input deviceInput
+	if !decode(w, r, &input) {
+		return
+	}
+	input.Name = strings.TrimSpace(input.Name)
+	input.Address = strings.TrimSpace(input.Address)
+	input.Group = strings.TrimSpace(input.Group)
+	if !validTarget(input.Address) || input.Name == "" || input.Group == "" || utf8.RuneCountInString(input.Name) > 64 || utf8.RuneCountInString(input.Group) > 48 || strings.ContainsRune(input.Name+input.Group, 0) {
+		http.Error(w, "Bitte Namen, Gruppe und eine gültige IP-Adresse oder einen DNS-Namen angeben.", 400)
+		return
+	}
+	ctx := r.Context()
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	defer tx.Rollback()
+	if _, err = tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock(72450311)"); err != nil {
+		fail(w, err)
+		return
+	}
+	origin, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	var old deviceInput
+	if origin > 0 {
+		err = tx.QueryRowContext(ctx, "SELECT name,address,group_name FROM devices WHERE id=$1 FOR UPDATE", origin).Scan(&old.Name, &old.Address, &old.Group)
+		if err != nil {
+			fail(w, err)
+			return
+		}
+	}
+	id := origin
+	if r.Method == "POST" {
+		err = tx.QueryRowContext(ctx, "INSERT INTO devices(name,address,group_name) VALUES($1,$2,$3) RETURNING id", input.Name, input.Address, input.Group).Scan(&id)
+		if err == nil && origin > 0 {
+			_, err = tx.ExecContext(ctx, `WITH copied AS (
+   INSERT INTO ping_sensors(device_id,interval_s,paused) SELECT $1,interval_s,true FROM ping_sensors WHERE device_id=$2)
+   INSERT INTO snmp_sensors(device_id,kind,target,label,speed,interval_s,paused,web_config)
+   SELECT $1,kind,target,label,speed,interval_s,true,web_config FROM snmp_sensors WHERE device_id=$2`, id, origin)
+		}
+	} else {
+		_, err = tx.ExecContext(ctx, "UPDATE devices SET name=$2,address=$3,group_name=$4 WHERE id=$1", id, input.Name, input.Address, input.Group)
+		if err == nil && (old.Address != input.Address || old.Group != input.Group) {
+			err = resetDevice(ctx, tx, id, old.Address != input.Address)
+		}
+		if err == nil && old.Group != input.Group {
+			_, err = tx.ExecContext(ctx, `WITH obsolete AS (SELECT $1::text AS name WHERE NOT EXISTS (SELECT 1 FROM devices WHERE group_name=$1)),
+    removed AS (DELETE FROM snmp_groups WHERE group_name IN (SELECT name FROM obsolete)),
+    logins AS (DELETE FROM ssh_groups WHERE group_name IN (SELECT name FROM obsolete)),
+    rules AS (DELETE FROM alert_rules WHERE scope IN (SELECT 'g:'||name FROM obsolete))
+    DELETE FROM alert_windows WHERE scope IN (SELECT 'g:'||name FROM obsolete)`, old.Group)
+		}
+	}
+	if err == nil && origin > 0 && old.Address != input.Address {
+		err = retargetWeb(ctx, tx, id, old.Address, input.Address)
+	}
+	var conflict *pq.Error
+	if errors.As(err, &conflict) && conflict.Code == "23505" {
+		http.Error(w, "Die neue Adresse würde zwei identische Sensorziele ergeben.", 409)
+		return
+	}
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	var raw json.RawMessage
+	err = tx.QueryRowContext(ctx, `SELECT json_build_object('id',$1::bigint,'port',(SELECT port FROM snmp_groups WHERE group_name=$2),
+    'sshPort',(SELECT port FROM ssh_groups WHERE group_name=$2))`, id, input.Group).Scan(&raw)
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	if err = tx.Commit(); err != nil {
+		fail(w, err)
+		return
+	}
+	reply(w, raw)
+}
+
+func resetDevice(ctx context.Context, tx *sql.Tx, id int64, changed bool) error {
+	if changed {
+		if _, err := tx.ExecContext(ctx, `WITH pins AS (DELETE FROM ssh_hosts WHERE device_id=$1),
+   logins AS (DELETE FROM ssh_devices WHERE device_id=$1)
+   DELETE FROM snmp_devices WHERE device_id=$1`, id); err != nil {
+			return err
+		}
+	}
+	_, err := tx.ExecContext(ctx, `WITH p AS (
+ UPDATE ping_sensors SET generation=generation+1,busy_until='-infinity',next_run=now() WHERE device_id=$1 RETURNING id),
+ s AS (
+ UPDATE snmp_sensors t SET generation=generation+1,busy_until='-infinity',baseline=NULL,next_run=now(),
+ web_result=CASE WHEN $2 THEN NULL ELSE web_result END,
+ paused=paused OR $2 OR CASE WHEN kind IN ('certificate','content') THEN false
+ WHEN starts_with(kind,'ssh_') THEN NOT EXISTS(
+  SELECT 1 FROM devices d LEFT JOIN ssh_devices c ON c.device_id=d.id LEFT JOIN ssh_groups g ON g.group_name=d.group_name
+  JOIN ssh_hosts h ON h.device_id=d.id AND h.port=coalesce(c.port,g.port) WHERE d.id=$1)
+ ELSE NOT EXISTS(SELECT 1 FROM devices d LEFT JOIN snmp_devices c ON c.device_id=d.id LEFT JOIN snmp_groups g ON g.group_name=d.group_name
+  WHERE d.id=$1 AND coalesce(c.port,g.port) IS NOT NULL) END
+ WHERE device_id=$1 RETURNING id),
+ inputs AS (DELETE FROM alert_inputs WHERE ping_id IN (SELECT id FROM p) OR sensor_id IN (SELECT id FROM s)),
+ states AS (DELETE FROM alert_states WHERE ping_id IN (SELECT id FROM p) OR sensor_id IN (SELECT id FROM s))
+ UPDATE alert_events SET delivery='cancelled' WHERE device_id=$1 AND delivery='pending'`, id, changed)
+	return err
+}
+
+func retargetWeb(ctx context.Context, tx *sql.Tx, id int64, old, address string) error {
+	rows, err := tx.QueryContext(ctx, `SELECT id,web_config FROM snmp_sensors WHERE device_id=$1 AND web_config->>'host'=$2 FOR UPDATE`, id, strings.ToLower(old))
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	configs := map[int64]webConfig{}
+	for rows.Next() {
+		var sensor int64
+		var raw []byte
+		var cfg webConfig
+		if err = rows.Scan(&sensor, &raw); err != nil {
+			return err
+		}
+		if err = json.Unmarshal(raw, &cfg); err != nil {
+			return err
+		}
+		cfg.Host = strings.ToLower(address)
+		configs[sensor] = cfg
+	}
+	if err = rows.Err(); err != nil {
+		return err
+	}
+	for sensor, cfg := range configs {
+		raw, err := json.Marshal(cfg)
+		if err != nil {
+			return err
+		}
+		if _, err = tx.ExecContext(ctx, `UPDATE snmp_sensors SET target=$2,label=$2,web_config=$3 WHERE id=$1`, sensor, cfg.target(), string(raw)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
