@@ -2,7 +2,7 @@ const get = id => document.getElementById(id)
 const modal = get('modal')
 const states = {
   ok: 'OK', warn: 'Warnung', failed: 'Fehler', paused: 'Pausiert',
-  pending: 'Warte auf Messung', emptyDevice: 'Kein Sensor', stale: 'Veraltet'
+  blocked: 'Folgealarme unterdrückt', pending: 'Warte auf Messung', emptyDevice: 'Kein Sensor', stale: 'Veraltet'
 }
 const collapsed = new Set()
 let devices = []
@@ -17,22 +17,23 @@ function state(item) {
   if (item.paused) return 'paused'
   if (!item.at) return 'pending'
   if (item.stale) return 'stale'
-  if (item.problem || item.status === 2 || (item.kind === 'ssh_service' && item.status !== 1)) return 'failed'
+  if (item.alarm === 2 || item.problem || item.status === 2 || (item.kind === 'ssh_service' && item.status !== 1)) return 'failed'
   if (item.kind && item.incoming == null) return 'pending'
-  return item.loss || item.webResult?.warning ? 'warn' : 'ok'
+  return item.alarm === 1 || item.loss || item.webResult?.warning ? 'warn' : 'ok'
 }
 
 function format(value, unit) {
   return value == null ? '—' : value.toLocaleString('de-DE', { maximumFractionDigits: 3 }) + ' ' + unit
 }
 
-async function request(path, method = 'GET', body) {
-  const response = await fetch('/api/devices' + path, {
+async function request(path, method = 'GET', body, base = '/api/devices') {
+  const response = await fetch(base + path, {
     method, signal: AbortSignal.timeout(15000),
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body)
   })
-  if (!response.ok) throw new Error(await response.text())
+  if (response.status === 401 && account) location.reload()
+  if (!response.ok) throw Object.assign(new Error(await response.text()), {status: response.status})
   if (response.status !== 204) return response.json()
 }
 
@@ -79,12 +80,17 @@ function renderTree() {
     settings.setAttribute('data-configured', Boolean(items[0].groupPort))
     settings.onclick = () => groupCredentials(group)
     bar.append(heading, settings, sshGroupButton(group,items[0].sshGroupPort))
+    const alarms = alertButton('Alarme',() => openAlerts('rules','g:' + group))
+    alarms.title = 'Alarmregeln · ' + group
+    alarms.setAttribute('aria-label',alarms.title)
+    alarms.className = 'groupAlarms'
+    bar.append(alarms)
     tree.append(bar)
     if (!open) continue
     for (const item of items) {
       const button = document.createElement('button')
       const dot = document.createElement('i')
-      const summary = deviceState(item)
+      const summary = item.blocker ? 'blocked' : deviceState(item)
       dot.className = 'dot ' + summary
       button.title = item.address + ' · ' + states[summary]
       button.setAttribute('aria-current', item.id === selected)
@@ -153,8 +159,8 @@ function render(device, data) {
   const title = get('device').querySelector('h1')
   const configure = get('configure')
   if (!device) {
-    title.textContent = 'Erstes Gerät anlegen'
-    get('device').querySelector('span').textContent = 'Für einen lokalen Test kannst du 127.0.0.1 verwenden.'
+    title.textContent = account.admin ? 'Erstes Gerät anlegen' : 'Noch keine Geräte'
+    get('device').querySelector('span').textContent = account.admin ? 'Für einen lokalen Test kannst du 127.0.0.1 verwenden.' : ''
     configure.textContent = '＋ Gerät hinzufügen'
     configure.onclick = addDevice
     return
@@ -164,6 +170,26 @@ function render(device, data) {
   configure.textContent = '＋ Sensor hinzufügen'
   configure.onclick = () => sensorPicker(device)
   renderSensors(device, item)
+  get('device').querySelector('.tools').insertBefore(alertButton('Alarmregeln',() => openAlerts('rules','d:' + device.id)),configure)
+  const tools = get('device').querySelector('.tools')
+  tools.prepend(alertButton('Gerät bearbeiten',() => deviceDialog(device)),alertButton('Klonen',() => deviceDialog(device,true)))
+  if (device.dependency) {
+    const parent = devices.find(item => sensorList(item).some(sensor => sourceId(sensor) === device.dependency))
+    const sensor = sensorList(parent).find(item => sourceId(item) === device.dependency)
+    const blocker = devices.find(item => item.id === device.blocker)
+    if (parent) {
+      const note = textElement('small',blocker ? 'Folgealarme unterdrückt · Ausfall von ' + blocker.name :
+        'Abhängig von ' + parent.name + ' · ' + (sensor.kind ? sensorTitle(sensor) : 'Ping') + (sensor.paused ? ' (pausiert)' : ''))
+      note.className = 'dependencyNote'
+      title.parentElement.append(note)
+    }
+  }
+  if (device.maintenance) {
+    const maintenance = alertButton('Wartung aktiv',() => openAlerts('windows','d:' + device.id))
+    maintenance.className = 'maintenance'
+    maintenance.disabled = !account.admin
+    title.after(maintenance)
+  }
   if (!item) {
     get('detail').innerHTML = '<div class="empty"><h2>Noch keine Sensoren</h2>Wähle Ping, SNMP, SSH oder HTTPS aus.</div><div class="actions"><button id="removeDevice">Gerät löschen</button></div>'
     get('removeDevice').onclick = () => {
@@ -179,7 +205,7 @@ function render(device, data) {
   const last = item.at ? new Date(item.at).toLocaleString('de-DE') : 'ausstehend'
   const fields = [['Mittelwert', item.avg], ['Minimum', item.min], ['Maximum', item.max], ['Paketverlust', item.loss]]
   get('detail').innerHTML = `<div class="row"><div><small>ICMP · alle ${item.interval} s</small>
-    <h2>Ping <span class="badge ${status}">${status === 'warn' ? 'Paketverlust' : states[status]}</span></h2></div>
+    <h2>Ping <span class="badge ${status}">${status === 'warn' && item.loss ? 'Paketverlust' : states[status]}</span></h2></div>
     <div class="ranges">${[1,24,168].map(value =>
       `<button data-hours="${value}" aria-pressed="${hours === value}">${value === 168 ? '7 Tage' : value + ' Std.'}</button>`).join('')}</div></div>
     <div class="legend">${fields.map(([name,value],index) =>
@@ -228,6 +254,9 @@ async function refresh() {
     const data = sensor ? await request(`/${item.id}/history?hours=${hours}${suffix}`) : null
     if (current !== generation) return
     devices = items
+    const count = items.filter(item => !item.blocker).flatMap(sensorList).filter(item => item.alarm && !item.paused).length
+    get('openAlerts').textContent = count ? 'Alarme · ' + count : 'Alarme'
+    get('openAlerts').classList.toggle('hasAlerts',count > 0)
     selected = item?.id
     const focus = document.activeElement
     renderTree()
@@ -274,28 +303,61 @@ function dialog(title, fields, submit) {
 }
 
 function addDevice() {
-  dialog('Gerät hinzufügen', `<label>Gerätename<input name="name" required maxlength="64" placeholder="Webserver 01"></label>
+  deviceDialog()
+}
+
+function sourceId(sensor) {
+  return sensor.kind ? sensor.id : -sensor.pingId
+}
+
+function deviceDialog(device,clone = false) {
+  const edit = device && !clone
+  const path = device ? '/' + device.id + (clone ? '/clone' : '') : ''
+  dialog(clone ? 'Gerät klonen' : edit ? 'Gerät bearbeiten' : 'Gerät hinzufügen', `<label>Gerätename<input name="name" required maxlength="64" placeholder="Webserver 01"></label>
     <label>IP-Adresse oder DNS-Name<input name="address" required maxlength="253" placeholder="127.0.0.1"></label>
     <label>Gruppe<input name="group" list="groups" required maxlength="48" value="Server"></label>
     <datalist id="groups"></datalist><small id="groupInfo"></small>
-    <div class="actions"><button value="save">Speichern</button>
-    <button value="add" class="primary">Speichern und Sensor hinzufügen</button></div>`,
+    <label>Abhängig von<select name="dependency" id="dependency"><option value="0">Keinem Sensor</option></select></label>
+    <small>Fällt dieser Sensor aus, laufen die Messungen weiter. Folgealarme werden unterdrückt.</small>
+    ${clone ? '<p>Alle Sensoren starten pausiert. Die Kopie erbt die Zugänge und Alarmregeln der Zielgruppe. Eigene Zugänge, SSH-Hostschlüssel und Messwerte werden nicht kopiert.</p>' : ''}
+    ${edit ? '<small>Zum Verschieben einfach die Gruppe ändern. Leere Gruppen werden mit ihren Zugängen, Regeln und Wartungsfenstern entfernt.</small>' : ''}
+    <div class="actions"><button value="save" class="primary">${clone ? 'Klonen' : 'Speichern'}</button>
+    ${device ? '' : '<button value="add">Speichern und Sensor hinzufügen</button>'}</div>`,
     (fields, next) => {
       const body = Object.fromEntries(fields)
-      action('', 'POST', body, ({ id, port, sshPort }) => {
+      body.dependency = Number(body.dependency)
+      if (edit && body.address.trim() !== device.address &&
+          !confirm('Adresse ändern? Eigene SNMP- und SSH-Zugänge sowie Hostschlüssel werden entfernt. Alle Sensoren außer Ping werden pausiert. Die Historie bleibt erhalten.')) return
+      if (edit && body.group.trim() !== device.group && devices.filter(item => item.group === device.group).length === 1 &&
+          !confirm('Das letzte Gerät verlässt die Gruppe. Ihre Zugänge, Alarmregeln und Wartungsfenster werden gelöscht. Fortfahren?')) return
+      action(path, edit ? 'PUT' : 'POST', body, ({ id, port, sshPort }) => {
         get('search').value = ''
         collapsed.delete(body.group.trim())
         selected = id
         location.hash = String(id)
         document.body.classList.remove('menu')
         activeSensor = null
-        const device = { ...body, id, group: body.group.trim(), port, groupPort: port, sshPort, sshGroupPort:sshPort, sensors: [] }
-        if (!devices.some(item => item.id === id)) devices.push(device)
-        if (next === 'add') sensorPicker(device)
+        const created = { ...body, id, group: body.group.trim(), port, groupPort: port, sshPort, sshGroupPort:sshPort, sensors: [] }
+        if (!devices.some(item => item.id === id)) devices.push(created)
+        if (next === 'add') sensorPicker(created)
       })
     })
+  for (const parent of devices) {
+    if (edit && parent.id === device.id) continue
+    for (const sensor of sensorList(parent)) {
+      const title = sensor.kind ? sensorTitle(sensor) : 'Ping'
+      const label = parent.group + ' / ' + parent.name + ' · ' + title + (sensor.paused ? ' (pausiert)' : '')
+      get('dependency').append(new Option(label,sourceId(sensor)))
+    }
+  }
+  get('dependency').value = String(device?.dependency || 0)
   for (const group of new Set(devices.map(item => item.group))) get('groups').append(new Option(group))
   const input = modal.querySelector('[name=group]')
+  if (device) {
+    input.value = device.group
+    modal.querySelector('[name=name]').value = clone ? (device.name.slice(0,56) + ' · Kopie') : device.name
+    modal.querySelector('[name=address]').value = clone ? '' : device.address
+  }
   input.oninput = () => {
     const member = devices.find(item => item.group === input.value.trim())
     const protocols = [member?.groupPort && 'SNMP',member?.sshGroupPort && 'SSH'].filter(Boolean)
@@ -321,9 +383,11 @@ modal.addEventListener('close', () => {
 })
 get('search').oninput = () => { collapsed.clear(); renderTree() }
 get('addDevice').onclick = addDevice
+get('openAlerts').onclick = () => openAlerts()
 get('openMenu').onclick = () => document.body.classList.add('menu')
 get('closeMenu').onclick = () => document.body.classList.remove('menu')
 window.onhashchange = () => {
+  if (!account) return
   selected = Number(location.hash.slice(1))
   refresh()
 }
@@ -331,4 +395,4 @@ async function poll() {
   if (!loading) await refresh()
   setTimeout(poll, 4000)
 }
-poll()
+startSession()

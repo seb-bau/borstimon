@@ -9,9 +9,19 @@
   <script defer src="snmp.js"></script>
   <script defer src="ssh.js"></script>
   <script defer src="https.js"></script>
+  <script defer src="alerts.js"></script>
+  <script defer src="accounts.js"></script>
   <script defer src="live.js"></script>
 </head>
-<body>
+<body class="signedOut">
+  <form id="login" method="post">
+    <img src="borstimon.webp" alt="" width="62" height="62">
+    <h1>BorstiMon</h1>
+    <label>Benutzername<input id="username" name="username" maxlength="48" autocomplete="username" required></label>
+    <label>Passwort<input type="password" name="password" autocomplete="current-password" required></label>
+    <p id="loginError" role="alert" hidden></p>
+    <button class="primary" id="signIn">Anmelden</button>
+  </form>
   <aside id="sidebar">
     <div class="brand">
       <img src="borstimon.webp" alt="" width="58" height="58">
@@ -22,14 +32,17 @@
     <input id="search" type="search" aria-label="Geräte suchen" placeholder="Name oder IP suchen">
     <nav id="tree" aria-label="Gerätebaum"></nav>
     <footer>
-      <strong>BorstiMon · Live</strong>
-      <p>Ping, SNMPv2c, SSH und HTTPS · 7 Tage Verlauf</p>
+      <strong id="identity"></strong>
+      <button id="manage">Benutzer</button>
+      <button id="password">Passwort ändern</button>
+      <button id="logout">Abmelden</button>
     </footer>
   </aside>
   <main>
     <header>
       <button class="mobile" id="openMenu" aria-controls="sidebar" aria-label="Gerätebaum öffnen">☰ Geräte</button>
       <span id="path"></span>
+      <button id="openAlerts">Alarme</button>
       <span id="connection" role="status">Verbindung wird aufgebaut …</span>
     </header>
     <p id="error" role="alert" hidden></p>

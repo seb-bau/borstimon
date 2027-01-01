@@ -11,13 +11,15 @@ import (
 	"net/http"
 	"path/filepath"
 	"strconv"
-	"strings"
-	"unicode/utf8"
 )
 
 const inventory = `
 SELECT COALESCE(json_agg(json_build_object(` + sshInventory + snmpInventory + `
+ 'pingId',s.id,'dependency',coalesce(dep.sensor_id,-dep.ping_id,0),'blocker',ds.blocker,
  'id',d.id,'name',d.name,'address',d.address,'group',d.group_name,
+ 'alarm',(SELECT max(level) FROM alert_states WHERE source=-s.id),
+ 'maintenance',EXISTS(SELECT 1 FROM alert_windows w WHERE w.scope IN ('*','g:'||d.group_name,'d:'||d.id)
+   AND now()>=w.starts AND now()<w.ends),
  'interval',s.interval_s,'paused',s.paused,'busy',s.busy_until>now(),
  'at',p.measured_at,'avg',p.avg_ms,'min',p.min_ms,'max',p.max_ms,
  'loss',p.loss,'problem',p.problem,
@@ -25,6 +27,8 @@ SELECT COALESCE(json_agg(json_build_object(` + sshInventory + snmpInventory + `
  ) ORDER BY d.group_name,d.name,d.id),'[]'::json)
 FROM devices d LEFT JOIN snmp_devices c ON c.device_id=d.id
 LEFT JOIN snmp_groups g ON g.group_name=d.group_name` + sshJoins + `
+LEFT JOIN device_dependencies dep ON dep.device_id=d.id
+LEFT JOIN dependency_status ds ON ds.device_id=d.id
 LEFT JOIN ping_sensors s ON s.device_id=d.id
 LEFT JOIN LATERAL (
  SELECT * FROM ping_samples WHERE sensor_id=s.id ORDER BY measured_at DESC LIMIT 1
@@ -71,7 +75,7 @@ func decode(w http.ResponseWriter, r *http.Request, target any) bool {
 
 func routes(db *sql.DB, web string, key []byte) http.Handler {
 	mux := http.NewServeMux()
-	for _, file := range []string{"live.html", "live.js", "snmp.js", "ssh.js", "https.js", "style.css", "borstimon.webp"} {
+	for _, file := range []string{"live.html", "live.js", "accounts.js", "snmp.js", "ssh.js", "https.js", "alerts.js", "style.css", "borstimon.webp"} {
 		path := "/" + file
 		if file == "live.html" {
 			path = "/{$}"
@@ -82,21 +86,6 @@ func routes(db *sql.DB, web string, key []byte) http.Handler {
 	}
 	mux.HandleFunc("GET /api/devices", func(w http.ResponseWriter, r *http.Request) {
 		rowJSON(w, db.QueryRowContext(r.Context(), inventory))
-	})
-	mux.HandleFunc("POST /api/devices", func(w http.ResponseWriter, r *http.Request) {
-		var input struct{ Name, Address, Group string }
-		if !decode(w, r, &input) {
-			return
-		}
-		name := strings.TrimSpace(input.Name)
-		address := strings.TrimSpace(input.Address)
-		group := strings.TrimSpace(input.Group)
-		if !validTarget(address) || name == "" || group == "" || utf8.RuneCountInString(name) > 64 || utf8.RuneCountInString(group) > 48 || strings.ContainsRune(name+group, 0) {
-			http.Error(w, "Bitte Namen, Gruppe und eine gültige IP-Adresse oder einen DNS-Namen angeben.", 400)
-			return
-		}
-		rowJSON(w, db.QueryRowContext(r.Context(), `INSERT INTO devices(name,address,group_name) VALUES($1,$2,$3) RETURNING json_build_object('id',id,'port',(SELECT port FROM snmp_groups WHERE group_name=$3),
-    'sshPort',(SELECT port FROM ssh_groups WHERE group_name=$3))`, name, address, group))
 	})
 	deviceRoute := func(pattern string, handle http.HandlerFunc) {
 		mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
@@ -109,6 +98,10 @@ func routes(db *sql.DB, web string, key []byte) http.Handler {
 		})
 	}
 	service := sensorEngine{db, key}
+	service.alertRoutes(mux)
+	mux.HandleFunc("POST /api/devices", service.saveDevice)
+	deviceRoute("PUT /api/devices/{id}", service.saveDevice)
+	deviceRoute("POST /api/devices/{id}/clone", service.saveDevice)
 	deviceRoute("POST /api/devices/{id}/https/test", service.webSensor)
 	deviceRoute("POST /api/devices/{id}/https", service.webSensor)
 	deviceRoute("PUT /api/devices/{id}/https/{sensor}", service.webSensor)
@@ -189,6 +182,13 @@ func routes(db *sql.DB, web string, key []byte) http.Handler {
 	deviceRoute("DELETE /api/devices/{id}/ping", change(`DELETE FROM ping_sensors WHERE device_id=$1`))
 	deviceRoute("DELETE /api/devices/{id}", change(`WITH removed AS (
   DELETE FROM devices WHERE id=$1 RETURNING group_name
+ ), obsolete AS (
+ SELECT 'd:'||$1::bigint AS scope UNION ALL
+ SELECT 'g:'||group_name FROM removed WHERE NOT EXISTS (SELECT 1 FROM devices WHERE group_name=removed.group_name AND id<>$1)
+ ), clearedAlerts AS (
+ DELETE FROM alert_rules WHERE scope IN (SELECT scope FROM obsolete)
+ ), clearedWindows AS (
+ DELETE FROM alert_windows WHERE scope IN (SELECT scope FROM obsolete)
  ), clearedSSH AS (
   DELETE FROM ssh_groups g USING removed WHERE g.group_name=removed.group_name
    AND NOT EXISTS (SELECT 1 FROM devices WHERE group_name=g.group_name AND id<>$1)
@@ -196,6 +196,7 @@ func routes(db *sql.DB, web string, key []byte) http.Handler {
   DELETE FROM snmp_groups g USING removed WHERE g.group_name=removed.group_name
    AND NOT EXISTS (SELECT 1 FROM devices WHERE group_name=g.group_name AND id<>$1)
  ) SELECT * FROM removed`))
+	secured := protect(db, mux)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
@@ -216,6 +217,6 @@ func routes(db *sql.DB, web string, key []byte) http.Handler {
 				return
 			}
 		}
-		mux.ServeHTTP(w, r)
+		secured.ServeHTTP(w, r)
 	})
 }

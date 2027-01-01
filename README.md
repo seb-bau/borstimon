@@ -20,7 +20,17 @@ sudo sh deploy/install.sh
 Der Installer legt bei Bedarf den Systembenutzer, die PostgreSQL-Rolle und die Datenbank `borstimon` an. Verwende diese Namen ausschließlich für BorstiMon. Das Skript installiert die Binärdatei unter `/usr/local/bin`, die Oberfläche unter `/usr/share/borstimon` und die Unit unter `/etc/systemd/system`. Es aktiviert den Autostart und prüft die lokale API. Die Anwendung legt ihre Tabellen beim ersten Start an. Für Updates den Build und die Installation erneut ausführen.
 
 **Zugriff**  
-BorstiMon hat noch keine Benutzeranmeldung. Die Anwendung lauscht ausschließlich auf [127.0.0.1:8787](http://127.0.0.1:8787). Alle lokalen Benutzer mit Zugriff auf diesen Port können Geräte und Messwerte verwalten. Für einen entfernten Server nutze auf dem Arbeitsplatz einen SSH-Tunnel und ersetze `benutzer@server` durch deinen SSH-Zugang.
+Lege nach der ersten Installation oder beim ersten Update mit Anmeldung ein Administratorkonto an. Wähle einen eigenen Namen und ein Passwort mit mindestens 12 Zeichen.
+
+```sh
+sudo -u borstimon /usr/local/bin/borstimon admin meinname
+```
+
+Der Befehl setzt bei einem bestehenden Konto das Passwort zurück, macht es zum Administrator und beendet seine Sitzungen. Bei weiteren Updates bleiben alle Konten erhalten. Es gibt kein Standardpasswort. Ohne Anmeldung sind nur die Anmeldeseite mit ihren statischen Dateien, die Sitzungsfunktionen und `GET /api/health` erreichbar.
+
+Unter **Benutzer** können Administratoren Konten anlegen, Rollen ändern, Passwörter zurücksetzen und andere Konten löschen. Lesekonten sehen alle Geräte, Sensoren, deren Konfiguration im Inventar und die Graphen. Aktive Abfragen, Alarmverwaltung und Änderungen an Geräten erfordern Administratorrechte. Jedes Konto kann sein eigenes Passwort ändern. Änderungen an einem Konto beenden dessen Sitzungen. Eine Sitzung gilt maximal zwölf Stunden.
+
+Die Anwendung lauscht ausschließlich auf [127.0.0.1:8787](http://127.0.0.1:8787). Für einen entfernten Server nutze auf dem Arbeitsplatz einen SSH-Tunnel und ersetze `benutzer@server` durch deinen SSH-Zugang.
 
 ```bash
 ssh -N -L 8787:127.0.0.1:8787 benutzer@server
@@ -28,7 +38,7 @@ ssh -N -L 8787:127.0.0.1:8787 benutzer@server
 
 ## Erste Messung
 
-1. Öffne [BorstiMon](http://127.0.0.1:8787) und wähle **Gerät hinzufügen**.
+1. Öffne [BorstiMon](http://127.0.0.1:8787) und melde dich an. Wähle **Gerät hinzufügen**.
 2. Trage als Namen „Monitoring-Server“ und als Adresse `127.0.0.1` ein.
 3. Wähle **Speichern und Sensor hinzufügen** und dann **Ping · ICMP → Ping hinzufügen**.
 4. Die erste Messung wird sofort eingeplant. Die Anzeige aktualisiert sich alle vier Sekunden. Über **Jetzt prüfen** kannst du eine weitere Messung anfordern.
@@ -36,6 +46,55 @@ ssh -N -L 8787:127.0.0.1:8787 benutzer@server
 Der Sensor sendet pro Messung drei Pakete über das lokale Programm `ping`. Du kannst ein Intervall von 30, 60 oder 300 Sekunden wählen. Eine fehlende Antwort auf alle drei Pakete ergibt 100 % Verlust und keine Latenz. Lokale Fehler wie fehlende ICMP-Rechte erhalten einen eigenen Fehlertext ohne erfundene Messwerte.
 
 PostgreSQL hält die Rohdaten sieben Tage vor. Für die Graphen bildet die API Mittelwerte über 5 Sekunden, 5 Minuten oder 30 Minuten, je nach gewähltem Zeitraum. Pausieren erhält die Historie. Löschen entfernt die zugehörigen Messwerte.
+
+## Geräte verwalten
+
+Über **Gerät bearbeiten** änderst du den Namen, die Adresse oder die Gruppe. Du kannst einen vorhandenen Gruppennamen wählen oder einen neuen eingeben. Beim Verschieben bleiben eigene Zugänge und Geräteregeln erhalten. Geerbte Einstellungen kommen aus der Zielgruppe. Fehlen Zugang oder SSH-Hostbestätigung, pausieren die betroffenen Sensoren. Verlässt das letzte Gerät eine Gruppe, werden deren Einstellungen und Wartungsfenster entfernt.
+
+Eine neue Adresse entfernt die eigenen SNMP- und SSH-Zugänge sowie die bestätigten Hostschlüssel. Alle Sensoren außer Ping pausieren bis zur manuellen Freigabe. Die Historie bleibt erhalten. Bei einem Wechsel von Adresse oder Gruppe beginnt die Alarmbewertung neu. Prüfe vor dem Fortsetzen die geerbten Zugänge, SSH-Hostschlüssel, Schnittstellen und Laufwerke.
+
+**Klonen** übernimmt alle Sensoren mit ihren Intervallen und Einstellungen. Die Sensoren starten pausiert und ohne Messwerte. Eigene Zugänge, Hostschlüssel, Geräteregeln und Wartungsfenster werden nicht kopiert. Für Klone und Adressänderungen gilt, dass HTTPS-Sensoren mit der bisherigen Geräteadresse als Host der neuen Adresse folgen. Abweichende virtuelle Hostnamen bleiben erhalten.
+
+## Alarme und Benachrichtigungen
+
+Öffne **Alarme** in der Kopfzeile. **Aktive Alarme** zeigt die aktuelle Stufe, die Ursache und die Herkunft der Regel. **Anzeigen** öffnet den Sensor. Das **Protokoll** zeigt die letzten 100 Zustandswechsel einschließlich Versandstatus. BorstiMon bewahrt die Ereignisse 30 Tage auf.
+
+### Abhängigkeiten
+
+Wähle beim Anlegen oder Bearbeiten eines Geräts unter **Abhängig von** einen Sensor eines anderen Geräts. Beispiel für ein Rack mit einem Switch und mehreren Servern:
+
+1. Lege am Switch einen Ping-Sensor an.
+2. Wähle diesen Ping bei jedem angeschlossenen Server als Abhängigkeit.
+3. Bei vollständigem Paketverlust bleibt der Alarm des Switches sichtbar. BorstiMon markiert die betroffenen Server im Gerätebaum, nennt den Auslöser am Gerät und unterdrückt Folgealarme und deren E-Mails. Die Messwerte laufen weiter.
+
+Jedes Gerät kann einen übergeordneten Sensor haben. Abhängigkeiten gelten über mehrere Ebenen. Schleifen sind ausgeschlossen. Als Ausfall gelten ein Messfehler, vollständiger Paketverlust, eine inaktive Schnittstelle oder ein inaktiver systemd-Dienst. Ein überschrittener Messwert allein sperrt keine anderen Geräte.
+
+Die Alarmauswertung wartet bei abhängigen Geräten auf eine aktuelle Prüfung der übergeordneten Sensoren, höchstens bis zum längsten zugehörigen Intervall plus 25 Sekunden nach dem Messzeitpunkt. So kann sie auch einen später gemeldeten Switch-Ausfall berücksichtigen. Nach Wiederherstellung entscheidet die nächste Messung des abhängigen Geräts. Bereits versandte E-Mails können nicht zurückgenommen werden. Pausierte Sensoren unterdrücken keine Alarme. Ausfallmeldungen älter als zwei Intervalle plus 30 Sekunden verlieren ihre Sperrwirkung. Beim Löschen des übergeordneten Sensors entfällt die direkte Abhängigkeit.
+
+### Alarmregeln und Vererbung
+
+Die globale Regel **Sensorstatus** ist bei der ersten Einrichtung aktiv. Sie erfasst Fehler, inaktive Schnittstellen und systemd-Dienste, Paketverlust und die vorhandene Zertifikatswarnung. Der automatische E-Mail-Versand ist anfangs ausgeschaltet.
+
+1. Öffne **Alarme → Alarmregeln** oder wähle **Alarme** direkt an einer Gruppe im Gerätebaum.
+2. Wähle den Bereich und eine Messgröße. Ein Beispiel für **Festplattenbelegung** ist eine Warnung ab 85 % und ein kritischer Alarm ab 95 % nach drei aufeinanderfolgenden auffälligen Messungen.
+3. Wähle bei Bedarf **Kleiner oder gleich**, etwa für Resttage eines Zertifikats. Bei numerischen Regeln genügt auch eine einzelne Schwelle. Messwerte genau auf der Schwelle zählen mit.
+4. Übernimm die Standardempfänger oder trage eigene Empfänger ein. Entscheide, ob BorstiMon eine Entwarnung senden soll.
+
+Je Messgröße gilt zuerst die Geräteeinstellung, dann die Regel der Gerätegruppe und schließlich die globale Regel. Neue Geräte erben die Regeln automatisch. Eine ausgeschaltete eigene Regel unterdrückt die geerbte Regel. **Wieder erben** entfernt die Ausnahme. Einstellungen für andere Messgrößen bleiben erhalten. Eine Änderung wird bei der nächsten Auswertung wirksam.
+
+CPU-, RAM- und Festplattenregeln gelten für SSH und SNMP. Weitere Messgrößen sind Ping-Latenz und Paketverlust, Empfang und Versand in Mbit/s, Betriebszeit in Sekunden, OID-Rohwerte, HTTPS-Antwortzeit und Zertifikatsrestlaufzeit. Die Regel für den Sensorstatus arbeitet unabhängig von numerischen Regeln. Bei mehreren OID-Sensoren eines Geräts gilt dieselbe Rohwertregel für alle.
+
+Bei gleichbleibender Alarmstufe verschickt BorstiMon keine Wiederholungsmeldungen. Die eingestellte Anzahl von Messungen gilt für den ersten Alarm. Wechsel zwischen Warnung und kritisch sowie die Rückkehr zum Normalzustand werden direkt erfasst. Eine fehlende Zahl erzeugt keine falsche Entwarnung. Messungen und ausstehende Benachrichtigungen werden in PostgreSQL gespeichert.
+
+### E-Mail einrichten
+
+Öffne **Alarme → E-Mail**. Trage SMTP-Server, Port, Absender und bis zu 20 durch Kommas getrennte Empfänger ein. BorstiMon unterstützt STARTTLS (typisch Port 587) und direktes TLS (typisch Port 465) mit Zertifikatsprüfung. Für die optionale Anmeldung benötigt der Server AUTH PLAIN über die verschlüsselte Verbindung. Ein leeres Passwortfeld behält das gespeicherte Passwort bei unverändertem Zugang. Bei einem Server-, Port-, Verschlüsselungs- oder Benutzerwechsel muss das Passwort neu eingegeben werden.
+
+Speichere die Einstellungen und verwende **Testmail senden**. Die Testmail geht nach Bestätigung an die gespeicherten Standardempfänger. Aktiviere anschließend den automatischen Versand und speichere erneut. Frühere Ereignisse ohne Versand werden nicht nachträglich verschickt. **An SMTP übergeben** bestätigt die Annahme durch den Mailserver. Bei Fehlern folgen bis zu vier weitere Versuche nach 1, 4, 9 und 16 Minuten. Das Protokoll zeigt Fehler und den nächsten Versuch an.
+
+### Wartungsfenster
+
+Unter **Alarme → Wartung** kannst du ein einmaliges Fenster für alle Geräte, eine Gruppe oder ein Gerät planen. Beginn und Ende werden in der lokalen Zeitzone des Browsers eingegeben. Während der Wartung laufen Messungen und Graphen weiter. BorstiMon unterdrückt die Alarmauswertung und den automatischen Versand im betroffenen Bereich. Bereits aktive Alarme bleiben sichtbar. Nach dem Ende zählt die nächste reguläre Messung. Bei überlappenden Fenstern endet die Unterdrückung erst mit dem letzten Fenster.
 
 ## HTTPS überwachen
 
@@ -122,9 +181,9 @@ Die erste Abfrage liefert den Zählerstand. Die zweite folgt nach etwa drei Seku
 
 ## Zugang und Sicherung
 
-SNMPv2c überträgt die Community unverschlüsselt. Verwende für jede Gruppe oder jedes Gerät einen Lesezugang im geschützten Verwaltungsnetz und beschränke ihn am Ziel auf die IP-Adresse von BorstiMon und die benötigten OIDs. BorstiMon verwendet nur Leseoperationen. Beschränke den API-Zugriff auf vertrauenswürdige Administratoren. Wer Geräte anlegen kann, kann die Gruppe wählen und damit SNMP-Anfragen mit ihrer Community an ein neues Ziel auslösen.
+SNMPv2c überträgt die Community unverschlüsselt. Verwende für jede Gruppe oder jedes Gerät einen Lesezugang im geschützten Verwaltungsnetz und beschränke ihn am Ziel auf die IP-Adresse von BorstiMon und die benötigten OIDs. BorstiMon verwendet nur Leseoperationen. Vergib Administratorrechte nur an vertrauenswürdige Personen. Wer Geräte anlegen kann, kann die Gruppe wählen und damit SNMP-Anfragen mit ihrer Community an ein neues Ziel auslösen.
 
-Bei systemd liegt der Schlüssel für die verschlüsselten Communities und SSH-Anmeldedaten unter `/var/lib/borstimon/snmp.key`. Sichere ihn getrennt von der Datenbank. Beim Wiederherstellen müssen diese Datei und die Datenbank zusammenpassen. Ohne den Schlüssel musst du die Zugangsdaten erneut eingeben. Beschränke den lokalen API-Zugriff auf vertrauenswürdige Personen. Wer ihn hat, kann auch Hostschlüssel für neue Gruppengeräte bestätigen und damit Anmeldungen am gewählten Ziel auslösen. Im Entwicklungsbetrieb verwendet BorstiMon `.borstimon/snmp.key` im Arbeitsverzeichnis, sofern `STATE_DIRECTORY` nicht gesetzt ist.
+Bei systemd liegt der Schlüssel für die verschlüsselten Communities, SSH-Anmeldedaten und SMTP-Passwörter unter `/var/lib/borstimon/snmp.key`. Sichere ihn getrennt von der Datenbank. Beim Wiederherstellen müssen diese Datei und die Datenbank zusammenpassen. Ohne den Schlüssel musst du die Zugangsdaten erneut eingeben. Wer Administratorrechte hat, kann auch Hostschlüssel für neue Gruppengeräte bestätigen und damit Anmeldungen am gewählten Ziel auslösen. Im Entwicklungsbetrieb verwendet BorstiMon `.borstimon/snmp.key` im Arbeitsverzeichnis, sofern `STATE_DIRECTORY` nicht gesetzt ist.
 
 ## Betrieb und Diagnose
 

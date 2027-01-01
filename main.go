@@ -32,7 +32,7 @@ func serve() error {
 	if dsn == "" {
 		dsn = "host=/var/run/postgresql dbname=borstimon user=borstimon sslmode=disable"
 	}
-	db, err := sql.Open("postgres", dsn+" connect_timeout=5 statement_timeout=10000")
+	db, err := sql.Open("postgres", dsn+" connect_timeout=5 statement_timeout=10000 jit=off")
 	if err != nil {
 		return err
 	}
@@ -41,6 +41,9 @@ func serve() error {
 	db.SetMaxIdleConns(6)
 	if _, err := db.ExecContext(ctx, schema); err != nil {
 		return fmt.Errorf("Datenbank: %w", err)
+	}
+	if len(os.Args) > 1 {
+		return adminCommand(db, os.Args[1:])
 	}
 	web := os.Getenv("BORSTIMON_WEB")
 	if web == "" {
@@ -61,6 +64,11 @@ func serve() error {
 	}()
 	sensorsDone := make(chan struct{})
 	go func() { defer close(sensorsDone); sensorEngine{db, key}.run(ctx) }()
+	alerts := sensorEngine{db, key}
+	alertsDone := make(chan struct{})
+	mailDone := make(chan struct{})
+	go func() { defer close(alertsDone); alerts.runAlerts(ctx) }()
+	go func() { defer close(mailDone); alerts.runMail(ctx) }()
 	failed := make(chan error, 1)
 	go func() {
 		log.Printf("BorstiMon läuft auf http://%s", server.Addr)
@@ -76,6 +84,8 @@ func serve() error {
 	}
 	<-done
 	<-sensorsDone
+	<-alertsDone
+	<-mailDone
 	if errors.Is(err, http.ErrServerClosed) {
 		return nil
 	}

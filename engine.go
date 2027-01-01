@@ -32,7 +32,7 @@ CREATE TABLE IF NOT EXISTS ping_samples (
  problem text NOT NULL,
  PRIMARY KEY (sensor_id, measured_at)
 );
-CREATE INDEX IF NOT EXISTS ping_expiry ON ping_samples(measured_at);` + snmpSchema
+CREATE INDEX IF NOT EXISTS ping_expiry ON ping_samples(measured_at);` + snmpSchema + alertSchema + accountSchema + dependencySchema
 
 type engine struct {
 	db    *sql.DB
@@ -81,9 +81,12 @@ func (e engine) measure(ctx context.Context, j job) error {
  WITH finished AS (
   UPDATE ping_sensors SET busy_until='-infinity'
   WHERE id=$1 AND generation=$2 AND NOT paused RETURNING id
- )
+ ), recorded AS (
  INSERT INTO ping_samples(sensor_id,min_ms,avg_ms,max_ms,loss,problem)
- SELECT id,$3,$4,$5,$6,$7 FROM finished`,
+ SELECT id,$3,$4,$5,$6,$7 FROM finished
+ RETURNING sensor_id,measured_at,avg_ms,loss,problem)
+ INSERT INTO alert_inputs(ping_id,measured,value,secondary,problem)
+ SELECT sensor_id,measured_at,avg_ms,loss,problem FROM recorded`,
 		j.id, j.generation, sample.Min, sample.Avg, sample.Max, sample.Loss, sample.Problem)
 	return err
 }
