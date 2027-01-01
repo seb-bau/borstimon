@@ -143,7 +143,7 @@ async function openDiscovery() {
     const items = chosen()
     const group = get('batchGroup').value.trim()
     const template = current()
-    if (!items.length || !group) return message(new Error('Bitte Geräte und Zielgruppe wählen.'),get('formError'))
+    if (!items.length || !group || items.some(item => !item.name)) return message(new Error('Bitte Geräte, Namen und Zielgruppe prüfen.'),get('formError'))
     const form = modal.querySelector('form')
     const enabled = form.querySelectorAll(':enabled')
     enabled.forEach(control => control.disabled = true)
@@ -338,8 +338,8 @@ async function runTemplate(items,template,requested) {
   stop.onclick = halt
   finish.onclick = () => modal.close()
   function update() {
-    title.textContent = template ? template.name + ' · ' + progress.value + ' von ' + items.length + ' Geräten bearbeitet' : 'Ohne Sensoren'
-    summary.textContent = template ? added + ' Sensoren neu · davon ' + paused + ' pausiert · ' + existing + ' bereits vorhanden · ' + failed + ' Geräte mit Hinweisen' : ''
+    title.textContent = template ? template.name + ' · ' + progress.value + ' von ' + items.length + (items.length === 1 ? ' Gerät bearbeitet' : ' Geräten bearbeitet') : 'Ohne Sensoren'
+    summary.textContent = template ? added + (added === 1 ? ' Sensor neu' : ' Sensoren neu') + ' · davon ' + paused + ' pausiert · ' + existing + ' bereits vorhanden · ' + failed + (failed === 1 ? ' Gerät mit Hinweisen' : ' Geräte mit Hinweisen') : ''
   }
   function report(item,description,warning) {
     const row = node('div','batchReport')
