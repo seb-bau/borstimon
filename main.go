@@ -32,7 +32,7 @@ func serve() error {
 	if dsn == "" {
 		dsn = "host=/var/run/postgresql dbname=borstimon user=borstimon sslmode=disable"
 	}
-	db, err := sql.Open("postgres", dsn+" connect_timeout=5 statement_timeout=10000")
+	db, err := sql.Open("postgres", dsn+" connect_timeout=5 statement_timeout=10000 jit=off")
 	if err != nil {
 		return err
 	}

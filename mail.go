@@ -205,7 +205,8 @@ func (s sensorEngine) deliver(ctx context.Context, c mailSettings, n notificatio
 func (s sensorEngine) sendNext(ctx context.Context) (bool, error) {
 	_, err := s.db.ExecContext(ctx, `UPDATE alert_events e SET delivery='cancelled'
  WHERE e.delivery='pending' AND (
- NOT EXISTS(SELECT 1 FROM alert_rules WHERE id=e.rule_id)
+ e.device_id IN (SELECT device_id FROM dependency_status WHERE blocker IS NOT NULL)
+ OR NOT EXISTS(SELECT 1 FROM alert_rules WHERE id=e.rule_id)
  OR (e.source<0 AND NOT EXISTS(SELECT 1 FROM ping_sensors WHERE id=-e.source))
  OR (e.source>0 AND NOT EXISTS(SELECT 1 FROM snmp_sensors WHERE id=e.source))
  OR (e.attempts>0 AND EXISTS (SELECT 1 FROM alert_events newer WHERE newer.source=e.source
@@ -220,6 +221,7 @@ func (s sensorEngine) sendNext(ctx context.Context) (bool, error) {
   LEFT JOIN ping_sensors p ON p.id=-e.source
   LEFT JOIN snmp_sensors s ON s.id=e.source
   WHERE e.delivery='pending' AND e.next_try<=now() AND NOT coalesce(s.paused,p.paused,true)
+  AND d.id NOT IN (SELECT device_id FROM dependency_status WHERE blocker IS NOT NULL)
   AND NOT EXISTS (SELECT 1 FROM alert_windows w WHERE w.scope IN ('*','g:'||d.group_name,'d:'||d.id)
    AND now()>=w.starts AND now()<w.ends)
   ORDER BY e.id LIMIT 1 FOR UPDATE OF e SKIP LOCKED)

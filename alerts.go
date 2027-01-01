@@ -195,13 +195,19 @@ func loadRules(ctx context.Context, tx *sql.Tx) (ruleSet, error) {
 	return rules, rows.Err()
 }
 
-const takeAlerts = `WITH picked AS (
- SELECT id FROM alert_inputs ORDER BY id LIMIT 256 FOR UPDATE
+const takeAlerts = `WITH deps AS MATERIALIZED (SELECT * FROM dependency_status), picked AS (
+ SELECT i.id FROM alert_inputs i
+ LEFT JOIN ping_sensors parent_ping ON parent_ping.id=i.ping_id
+ LEFT JOIN snmp_sensors parent_sensor ON parent_sensor.id=i.sensor_id
+ LEFT JOIN deps ds ON ds.device_id=coalesce(parent_ping.device_id,parent_sensor.device_id)
+ WHERE ds.blocker IS NOT NULL OR ds.verified IS NULL OR ds.verified>=i.measured
+ ORDER BY i.id LIMIT 256 FOR UPDATE OF i
 ), batch AS (
  DELETE FROM alert_inputs i USING picked WHERE picked.id=i.id RETURNING i.*
 )
 SELECT coalesce(b.sensor_id,-b.ping_id),d.id,d.group_name,d.name,coalesce(s.kind,'ping'),coalesce(s.label,'Ping'),
  b.measured,b.value,b.secondary,coalesce(b.status,0),b.problem,b.warning,coalesce(s.paused,p.paused),
+ d.id IN (SELECT device_id FROM deps WHERE blocker IS NOT NULL) OR
  EXISTS(SELECT 1 FROM alert_windows w WHERE w.scope IN ('*','g:'||d.group_name,'d:'||d.id)
  AND ((b.measured>=w.starts AND b.measured<w.ends) OR (now()>=w.starts AND now()<w.ends))),
  coalesce((SELECT json_object_agg(a.rule_id,json_build_object('Level',a.level,'Streak',a.streak,'Reason',a.reason))

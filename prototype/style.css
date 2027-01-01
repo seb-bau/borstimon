@@ -254,3 +254,5 @@ nav .groupAlarms { color: #dbebff }
 #sidebar footer button { color: white; background: #273f5b; border: 0; margin-bottom: 4px }
 #sidebar footer button:hover { background: #395879 }
 .viewer .maintenance { pointer-events: none }
+.dot.blocked { background: #9670bd }
+.dependencyNote { margin-top: 5px; color: #684493 }

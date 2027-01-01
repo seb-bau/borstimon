@@ -15,6 +15,7 @@ import (
 
 const inventory = `
 SELECT COALESCE(json_agg(json_build_object(` + sshInventory + snmpInventory + `
+ 'pingId',s.id,'dependency',coalesce(dep.sensor_id,-dep.ping_id,0),'blocker',ds.blocker,
  'id',d.id,'name',d.name,'address',d.address,'group',d.group_name,
  'alarm',(SELECT max(level) FROM alert_states WHERE source=-s.id),
  'maintenance',EXISTS(SELECT 1 FROM alert_windows w WHERE w.scope IN ('*','g:'||d.group_name,'d:'||d.id)
@@ -26,6 +27,8 @@ SELECT COALESCE(json_agg(json_build_object(` + sshInventory + snmpInventory + `
  ) ORDER BY d.group_name,d.name,d.id),'[]'::json)
 FROM devices d LEFT JOIN snmp_devices c ON c.device_id=d.id
 LEFT JOIN snmp_groups g ON g.group_name=d.group_name` + sshJoins + `
+LEFT JOIN device_dependencies dep ON dep.device_id=d.id
+LEFT JOIN dependency_status ds ON ds.device_id=d.id
 LEFT JOIN ping_sensors s ON s.device_id=d.id
 LEFT JOIN LATERAL (
  SELECT * FROM ping_samples WHERE sensor_id=s.id ORDER BY measured_at DESC LIMIT 1

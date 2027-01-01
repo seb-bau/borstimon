@@ -59,6 +59,18 @@ Eine neue Adresse entfernt die eigenen SNMP- und SSH-Zugänge sowie die bestäti
 
 Öffne **Alarme** in der Kopfzeile. **Aktive Alarme** zeigt die aktuelle Stufe, die Ursache und die Herkunft der Regel. **Anzeigen** öffnet den Sensor. Das **Protokoll** zeigt die letzten 100 Zustandswechsel einschließlich Versandstatus. BorstiMon bewahrt die Ereignisse 30 Tage auf.
 
+### Abhängigkeiten
+
+Wähle beim Anlegen oder Bearbeiten eines Geräts unter **Abhängig von** einen Sensor eines anderen Geräts. Beispiel für ein Rack mit einem Switch und mehreren Servern:
+
+1. Lege am Switch einen Ping-Sensor an.
+2. Wähle diesen Ping bei jedem angeschlossenen Server als Abhängigkeit.
+3. Bei vollständigem Paketverlust bleibt der Alarm des Switches sichtbar. BorstiMon markiert die betroffenen Server im Gerätebaum, nennt den Auslöser am Gerät und unterdrückt Folgealarme und deren E-Mails. Die Messwerte laufen weiter.
+
+Jedes Gerät kann einen übergeordneten Sensor haben. Abhängigkeiten gelten über mehrere Ebenen. Schleifen sind ausgeschlossen. Als Ausfall gelten ein Messfehler, vollständiger Paketverlust, eine inaktive Schnittstelle oder ein inaktiver systemd-Dienst. Ein überschrittener Messwert allein sperrt keine anderen Geräte.
+
+Die Alarmauswertung wartet bei abhängigen Geräten auf eine aktuelle Prüfung der übergeordneten Sensoren, höchstens bis zum längsten zugehörigen Intervall plus 25 Sekunden nach dem Messzeitpunkt. So kann sie auch einen später gemeldeten Switch-Ausfall berücksichtigen. Nach Wiederherstellung entscheidet die nächste Messung des abhängigen Geräts. Bereits versandte E-Mails können nicht zurückgenommen werden. Pausierte Sensoren unterdrücken keine Alarme. Ausfallmeldungen älter als zwei Intervalle plus 30 Sekunden verlieren ihre Sperrwirkung. Beim Löschen des übergeordneten Sensors entfällt die direkte Abhängigkeit.
+
 ### Alarmregeln und Vererbung
 
 Die globale Regel **Sensorstatus** ist bei der ersten Einrichtung aktiv. Sie erfasst Fehler, inaktive Schnittstellen und systemd-Dienste, Paketverlust und die vorhandene Zertifikatswarnung. Der automatische E-Mail-Versand ist anfangs ausgeschaltet.

@@ -38,7 +38,7 @@ jobs:
           sudo systemctl start postgresql
           sudo -u postgres createuser --createdb "$USER"
           createdb borstimon_test
-          BORSTIMON_TEST_DSN="host=/var/run/postgresql dbname=borstimon_test sslmode=disable" BORSTIMON_TEST_PING=1 go test -race -v ./...
+          BORSTIMON_TEST_DSN="host=/var/run/postgresql dbname=borstimon_test sslmode=disable jit=off" BORSTIMON_TEST_PING=1 go test -race -v ./...
       - name: Dienst installieren und erste Messung prüfen
         run: |
           sudo sh deploy/install.sh

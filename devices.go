@@ -15,6 +15,7 @@ import (
 
 type deviceInput struct {
 	Name, Address, Group string
+	Dependency           *int64
 }
 
 func (s sensorEngine) saveDevice(w http.ResponseWriter, r *http.Request) {
@@ -73,6 +74,13 @@ func (s sensorEngine) saveDevice(w http.ResponseWriter, r *http.Request) {
 	}
 	if err == nil && origin > 0 && old.Address != input.Address {
 		err = retargetWeb(ctx, tx, id, old.Address, input.Address)
+	}
+	if err == nil && input.Dependency != nil {
+		err = setDependency(ctx, tx, id, *input.Dependency)
+		if errors.Is(err, errDependency) {
+			http.Error(w, err.Error(), 409)
+			return
+		}
 	}
 	var conflict *pq.Error
 	if errors.As(err, &conflict) && conflict.Code == "23505" {

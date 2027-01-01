@@ -33,7 +33,8 @@ func (s sensorEngine) alertOverview(w http.ResponseWriter, r *http.Request) {
  FROM alert_states a JOIN alert_rules r ON r.id=a.rule_id
  LEFT JOIN ping_sensors p ON p.id=a.ping_id LEFT JOIN snmp_sensors s ON s.id=a.sensor_id
  JOIN devices d ON d.id=coalesce(p.device_id,s.device_id)
- WHERE a.level>0 AND NOT coalesce(s.paused,p.paused)),'[]'),
+ WHERE a.level>0 AND NOT coalesce(s.paused,p.paused)
+ AND d.id NOT IN (SELECT device_id FROM dependency_status WHERE blocker IS NOT NULL)),'[]'),
  'events',coalesce((SELECT json_agg(e ORDER BY e.id DESC) FROM
  (SELECT id,happened,title,level,reason,delivery,error,attempts,next_try FROM alert_events ORDER BY id DESC LIMIT 100)e),'[]'))`))
 }
