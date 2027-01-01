@@ -75,7 +75,7 @@ func decode(w http.ResponseWriter, r *http.Request, target any) bool {
 
 func routes(db *sql.DB, web string, key []byte) http.Handler {
 	mux := http.NewServeMux()
-	for _, file := range []string{"live.html", "live.js", "accounts.js", "snmp.js", "ssh.js", "https.js", "alerts.js", "style.css", "borstimon.webp"} {
+	for _, file := range []string{"live.html", "live.js", "dashboard.js", "monitor.css", "accounts.js", "snmp.js", "ssh.js", "https.js", "alerts.js", "style.css", "borstimon.webp"} {
 		path := "/" + file
 		if file == "live.html" {
 			path = "/{$}"

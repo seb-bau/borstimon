@@ -4,51 +4,79 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <link rel="icon" href="borstimon.webp">
-  <title>BorstiMon · Geräte</title>
-  <link rel="stylesheet" href="style.css">
+  <title>BorstiMon · Dashboard</title>
+  <link rel="stylesheet" href="monitor.css">
   <script defer src="snmp.js"></script>
   <script defer src="ssh.js"></script>
   <script defer src="https.js"></script>
   <script defer src="alerts.js"></script>
   <script defer src="accounts.js"></script>
+  <script defer src="dashboard.js"></script>
   <script defer src="live.js"></script>
 </head>
 <body class="signedOut">
   <form id="login" method="post">
-    <img src="borstimon.webp" alt="" width="62" height="62">
+    <img src="borstimon.webp" alt="" width="90" height="90">
     <h1>BorstiMon</h1>
+    <p>Am Monitoring anmelden</p>
     <label>Benutzername<input id="username" name="username" maxlength="48" autocomplete="username" required></label>
     <label>Passwort<input type="password" name="password" autocomplete="current-password" required></label>
     <p id="loginError" role="alert" hidden></p>
-    <button class="primary" id="signIn">Anmelden</button>
+    <button class="primary" id="signIn" disabled>Anmelden</button>
   </form>
-  <aside id="sidebar">
+  <button id="shade" aria-label="Menü schließen" tabindex="-1"></button>
+  <aside id="sidebar" aria-label="Navigation">
     <div class="brand">
-      <img src="borstimon.webp" alt="" width="58" height="58">
+      <img src="borstimon.webp" alt="" width="54" height="54">
       BorstiMon
-      <button id="closeMenu" class="mobile" aria-label="Gerätebaum schließen">×</button>
+      <button id="closeMenu" class="mobile icon" aria-label="Menü schließen" data-icon="close"></button>
     </div>
-    <button id="addDevice">＋ Gerät hinzufügen</button>
-    <input id="search" type="search" aria-label="Geräte suchen" placeholder="Name oder IP suchen">
+    <nav id="pages" aria-label="Hauptmenü">
+      <a href="#dashboard" data-icon="grid">Dashboard</a>
+      <a href="#devices" data-icon="server">Geräte</a>
+      <a href="#sensors" data-icon="pulse">Sensoren</a>
+      <a href="#alarms" data-icon="bell">Alarme <span id="alarmCount" hidden></span></a>
+      <a href="#favorites" data-icon="star">Favoriten</a>
+    </nav>
+    <div class="treeHeading">Gerätebaum<button class="icon" id="fold" data-icon="fold" title="Alle Gruppen einklappen" aria-label="Alle Gruppen einklappen"></button></div>
+    <div class="searchBox" data-icon="search"><input id="search" type="search" aria-label="Geräte suchen" placeholder="Gerät, Gruppe oder IP"></div>
     <nav id="tree" aria-label="Gerätebaum"></nav>
     <footer>
-      <strong id="identity"></strong>
-      <button id="manage">Benutzer</button>
-      <button id="password">Passwort ändern</button>
-      <button id="logout">Abmelden</button>
+      <div id="accountMenu" hidden>
+        <button id="manage" data-icon="users">Benutzer verwalten</button>
+        <button id="password" data-icon="lock">Passwort ändern</button>
+        <button id="logout" data-icon="logout">Abmelden</button>
+      </div>
+      <button id="profile" aria-expanded="false" aria-controls="accountMenu"><span id="avatar"></span><span id="identity"></span><span data-icon="more"></span></button>
     </footer>
   </aside>
   <main>
     <header>
-      <button class="mobile" id="openMenu" aria-controls="sidebar" aria-label="Gerätebaum öffnen">☰ Geräte</button>
-      <span id="path"></span>
-      <button id="openAlerts">Alarme</button>
-      <span id="connection" role="status">Verbindung wird aufgebaut …</span>
+      <button class="mobile icon" id="openMenu" aria-label="Menü öffnen" data-icon="menu" aria-controls="sidebar"></button>
+      <div class="crumb"><a href="#dashboard" aria-label="Zum Dashboard" data-icon="home"></a><span data-icon="next"></span><span id="path">Dashboard</span></div>
+      <span id="connection">Verbinde …</span>
+      <button class="icon" id="reload" title="Aktualisieren" data-icon="reload" aria-label="Aktualisieren"></button>
+      <button class="icon" id="theme" title="Dunkelmodus" aria-label="Dunkelmodus"></button>
+      <button class="icon" id="screen" title="Vollbild" aria-label="Vollbild" data-icon="expand"></button>
     </header>
-    <p id="error" role="alert" hidden></p>
-    <div id="device"></div>
-    <section id="detail" hidden aria-label="Sensorverlauf"></section>
-    <section id="list" hidden aria-label="Sensoren"></section>
+    <div class="content">
+      <p id="error" role="alert" hidden></p>
+      <div id="overview">
+        <div class="pageTitle">
+          <div><h1 id="pageName">Dashboard</h1><p id="subtitle"></p></div>
+          <button class="primary" id="addDevice" data-icon="plus">Gerät hinzufügen</button>
+          <button class="primary" id="openAlerts" hidden data-icon="settings">Benachrichtigungen</button>
+        </div>
+        <div id="filters" hidden>
+          <div class="searchBox" data-icon="search"><input type="search" id="find" placeholder="Suchen …" aria-label="Liste durchsuchen"></div>
+          <select id="status" aria-label="Nach Status filtern"></select>
+        </div>
+        <div id="board"></div>
+      </div>
+      <div id="device"></div>
+      <section id="detail" hidden aria-label="Sensorverlauf"></section>
+      <section id="list" hidden aria-label="Sensoren"></section>
+    </div>
   </main>
   <dialog id="modal" aria-labelledby="modalTitle"></dialog>
 </body>
