@@ -207,7 +207,7 @@ func (s sensorEngine) save(ctx context.Context, j sensorJob, r reading) error {
 	_, err := s.db.ExecContext(ctx, `WITH finished AS (
  UPDATE snmp_sensors SET web_result=$16,baseline=$3,busy_until='-infinity',
  next_run=CASE WHEN baseline IS NULL AND $3::jsonb IS NOT NULL THEN now()+interval '3 seconds' ELSE next_run END
- WHERE id=$1 AND generation=$2 AND NOT paused RETURNING id), recorded AS (
+ WHERE id=$1 AND generation=$2 AND NOT paused AND schedule_active(schedule_id,now()) RETURNING id), recorded AS (
  INSERT INTO snmp_samples(sensor_id,measured_at,incoming,outgoing,status,problem,in_errors,out_errors,in_discards,out_discards,capacity_bytes,used_bytes,processors)
  SELECT id,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15 FROM finished
  RETURNING sensor_id,measured_at,incoming,outgoing,status,problem)
@@ -222,8 +222,10 @@ const sensorBatch = `(CASE WHEN starts_with(kind,'ssh_') THEN -1
 
 func (s sensorEngine) pollDevice(ctx context.Context, id, batchID int64) error {
 	rows, err := s.db.QueryContext(ctx, `UPDATE snmp_sensors SET
+ baseline=CASE WHEN schedule_id IS NOT NULL AND
+  (next_run<now()-interval_s*interval '1 second' OR NOT schedule_active(schedule_id,next_run)) THEN NULL ELSE baseline END,
  busy_until=now()+interval '25 seconds',generation=generation+1,next_run=now()+interval_s*interval '1 second'
- WHERE device_id=$1 AND `+sensorBatch+`=$2 AND NOT paused AND next_run<=now() AND busy_until<=now()
+ WHERE device_id=$1 AND `+sensorBatch+`=$2 AND NOT paused AND schedule_active(schedule_id,now()) AND next_run<=now() AND busy_until<=now()
  RETURNING id,generation,kind,target,label,speed,baseline,web_config`, id, batchID)
 	if err != nil {
 		return err
@@ -325,7 +327,7 @@ func (s sensorEngine) run(ctx context.Context, health *activity) {
 			continue
 		}
 		rows, err := s.db.QueryContext(ctx, `SELECT device_id,`+sensorBatch+` FROM snmp_sensors
-   WHERE NOT paused AND next_run<=now() AND busy_until<=now()
+   WHERE NOT paused AND schedule_active(schedule_id,now()) AND next_run<=now() AND busy_until<=now()
    GROUP BY 1,2 ORDER BY min(next_run) LIMIT $1`, free)
 		health.beat(err)
 		if err != nil {

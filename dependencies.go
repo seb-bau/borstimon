@@ -15,7 +15,7 @@ CREATE TABLE IF NOT EXISTS device_dependencies (
 );
 CREATE OR REPLACE VIEW dependency_links AS
  SELECT l.device_id,coalesce(p.device_id,s.device_id) AS parent,
- l.ping_id,l.sensor_id,coalesce(p.paused,s.paused) AS paused,
+ l.ping_id,l.sensor_id,coalesce(p.paused,s.paused) OR NOT schedule_active(coalesce(p.schedule_id,s.schedule_id),now()) AS paused,
  coalesce(p.interval_s,s.interval_s) AS interval_s,s.kind
  FROM device_dependencies l
  LEFT JOIN ping_sensors p ON p.id=l.ping_id

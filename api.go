@@ -20,6 +20,7 @@ SELECT COALESCE(json_agg(json_build_object(` + sshInventory + snmpInventory + `
  'alarm',(SELECT max(level) FROM alert_states WHERE source=-s.id),
  'maintenance',EXISTS(SELECT 1 FROM alert_windows w WHERE w.scope IN ('*','g:'||d.group_name,'d:'||d.id)
    AND now()>=w.starts AND now()<w.ends),
+ 'schedule',s.schedule_id,'scheduledOff',NOT schedule_active(s.schedule_id,now()),
  'interval',s.interval_s,'paused',s.paused,'busy',s.busy_until>now(),
  'at',p.measured_at,'avg',p.avg_ms,'min',p.min_ms,'max',p.max_ms,
  'loss',p.loss,'problem',p.problem,
@@ -167,7 +168,7 @@ func monitoredRoutes(db *sql.DB, web string, key []byte, monitor *systemMonitor)
 			w.WriteHeader(http.StatusNoContent)
 		}
 	}
-	deviceRoute("POST /api/devices/{id}/check", change(`UPDATE ping_sensors SET next_run=now() WHERE device_id=$1 AND NOT paused AND busy_until<=now()`))
+	deviceRoute("POST /api/devices/{id}/check", change(`UPDATE ping_sensors SET next_run=now() WHERE device_id=$1 AND NOT paused AND schedule_active(schedule_id,now()) AND busy_until<=now()`))
 	deviceRoute("DELETE /api/devices/{id}/ping", change(`DELETE FROM ping_sensors WHERE device_id=$1`))
 	deviceRoute("DELETE /api/devices/{id}", change(`WITH removed AS (
   DELETE FROM devices WHERE id=$1 RETURNING group_name
