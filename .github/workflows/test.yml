@@ -30,6 +30,7 @@ jobs:
           node --check prototype/history.js
           node --check prototype/dashboard.js
           node --check prototype/discovery.js
+          node --check prototype/system.js
           node --check prototype/accounts.js
           node --check prototype/snmp.js
           node --check prototype/ssh.js
@@ -41,7 +42,7 @@ jobs:
           sudo systemctl start postgresql
           sudo -u postgres createuser --createdb "$USER"
           createdb borstimon_test
-          BORSTIMON_TEST_DSN="host=/var/run/postgresql dbname=borstimon_test sslmode=disable jit=off" BORSTIMON_TEST_PING=1 go test -race -v ./...
+          BORSTIMON_TEST_DSN="host=/var/run/postgresql dbname=borstimon_test sslmode=disable jit=off" BORSTIMON_TEST_PING=1 BORSTIMON_TEST_BACKUP=1 go test -race -v ./...
       - name: Dienst installieren und erste Messung prüfen
         run: |
           sudo sh deploy/install.sh
@@ -66,6 +67,8 @@ jobs:
           curl -b "$RUNNER_TEMP/borstimon.cookies" -fsS "$api"
           sudo journalctl -u borstimon --no-pager
           exit 1
+      - name: Systemstatus, Datensicherung und Wiederherstellung prüfen
+        run: sh tests/system.sh
       - name: Linux-Sensoren mit OpenSSH und systemd prüfen
         run: sh tests/ssh.sh
       - name: SNMPv2c mit Net-SNMP auf Loopback prüfen

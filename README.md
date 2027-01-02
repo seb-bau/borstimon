@@ -12,7 +12,7 @@ Die folgenden Befehle setzen eine lokale PostgreSQL-Standardinstallation mit Pee
 
 ```bash
 sudo apt update
-sudo apt install golang-go postgresql iputils-ping iproute2 curl ca-certificates
+sudo apt install golang-go postgresql postgresql-client iputils-ping iproute2 curl ca-certificates
 GOTOOLCHAIN=auto go build -o borstimon .
 sudo sh deploy/install.sh
 ```
@@ -264,6 +264,48 @@ SNMPv2c überträgt die Community unverschlüsselt. Verwende für jede Gruppe od
 
 Bei systemd liegt der Schlüssel für die verschlüsselten Communities, SSH-Anmeldedaten und SMTP-Passwörter unter `/var/lib/borstimon/snmp.key`. Sichere ihn getrennt von der Datenbank. Beim Wiederherstellen müssen diese Datei und die Datenbank zusammenpassen. Ohne den Schlüssel musst du die Zugangsdaten erneut eingeben. Wer Administratorrechte hat, kann auch Hostschlüssel für neue Gruppengeräte bestätigen und damit Anmeldungen am gewählten Ziel auslösen. Im Entwicklungsbetrieb verwendet BorstiMon `.borstimon/snmp.key` im Arbeitsverzeichnis, sofern `STATE_DIRECTORY` nicht gesetzt ist.
 
+## Systemverwaltung und Selbstüberwachung
+
+Unter **System** sehen Administratoren die laufende Version, Dienstlaufzeit, CPU- und RAM-Auslastung des Linux-Servers sowie die Größe der PostgreSQL-Datenbank. Builds mit Git-Metadaten zeigen die Kurzkennung des Commits. Die beiden Kurven verwenden Messungen aus `/proc` im Abstand von fünf Sekunden. Der Dienst behält bis zu fünf Minuten im Arbeitsspeicher. Nach einem Neustart beginnen die Kurven neu.
+
+**Monitoring-Engine** zeigt die Lebenszeichen von Ping-Planung, SNMP/SSH/HTTPS-Planung, Alarmauswertung, E-Mail-Versand und Archivierung. Die Fehlerzähler gelten seit dem Dienststart und betreffen die internen Aufgaben. Sensoralarme bleiben unter **Alarme**. Unter **Wartende Messungen** stehen fällige, noch nicht gestartete Sensoren. Ab 30 Sekunden Rückstand wird die Wartezeit farblich hervorgehoben. Der Versand zeigt wartende Nachrichten und endgültig fehlgeschlagene E-Mails der letzten 24 Stunden. Ein Ausfall des gesamten Servers erfordert eine unabhängige Überwachung von außen.
+
+### Datensicherung einrichten
+
+Die mitgelieferte systemd-Installation sichert täglich um 03:00 Uhr nach Serverzeit. Mit **System → Zeitplan** änderst du die Uhrzeit oder deaktivierst die Automatik. Der Dienst prüft den Plan einmal pro Minute. Ist die Uhrzeit für heute bereits vorbei, holt er eine fehlende Sicherung nach. Nach einem Fehler wartet die Automatik 30 Minuten. Über **Jetzt sichern** kannst du unabhängig vom Zeitplan einen Lauf im Hintergrund starten und die Seite verlassen. Es läuft immer nur eine Sicherung gleichzeitig.
+
+Der Installer benötigt `pg_dump` und `pg_restore` aus dem PostgreSQL-Client. Der Client muss zur Serverversion passen. Plane Platz für sieben automatische und drei manuelle vollständige Sicherungen sowie einen laufenden Export ein. Erst nach erfolgreichem Abschluss entfernt BorstiMon ältere vollständige Sicherungen derselben Art. Unvollständige Sätze bitte manuell prüfen. Bei Fehlern hilft `sudo journalctl -u borstimon`.
+
+Jede Kennung aus der Systemansicht bezeichnet zwei getrennt aufzubewahrende Teile. Die Uhrzeit in der Kennung ist UTC.
+
+| Pfad bei Standardinstallation | Inhalt |
+| --- | --- |
+| `/var/backups/borstimon/KENNUNG/` | PostgreSQL-Archiv `database.dump` mit Geräten, Sensoren, Messwerten, Einstellungen, Konten und Regeln sowie `manifest.json` mit SHA-256-Prüfsummen |
+| `/var/lib/borstimon/backup-keys/KENNUNG.json` | Schlüssel und gesetzte BorstiMon-Umgebungswerte für Datenbankzugang, Webverzeichnis, DHCP und Sicherungsziel |
+
+Beide Teile sind vertraulich und lokal nicht zusätzlich verschlüsselt. Die Schlüsseldatei kann das PostgreSQL-Passwort enthalten. Kopiere die beiden Teile getrennt auf geschützte externe Speicher. Ein Ausfall des Servers kann sonst alle lokalen Kopien betreffen. Externe Dateien wie DHCP-Leases, lokale systemd-Erweiterungen und die PostgreSQL-Rollen gehören nicht zum Archiv. Sichere individuelle Anpassungen separat. Die Weboberfläche liefert ausschließlich Status und Metadaten.
+
+### Wiederherstellung testen
+
+Verwende nur eigene, vertrauenswürdige Sicherungen. Die Prüfsummen helfen, beschädigte Dateien und vertauschte Schlüssel zu erkennen. Übernimm die Kennung aus **System → Datensicherung**. Für eine ausgelagerte Kopie zuerst beide Teile mit ihren ursprünglichen Namen und Leserechten für `borstimon` an die angegebenen Orte zurücklegen. Die Verzeichnisse benötigen Modus 0700 und die Dateien 0600.
+
+Für den Probelauf bei der Standardinstallation muss der Zielname frei sein. Die Zieldatenbank wird vorher leer angelegt. Das Zielverzeichnis erstellt der Befehl selbst.
+
+```bash
+read -r -p "Sicherungskennung eingeben " backup_id
+sudo -u borstimon /usr/local/bin/borstimon verify "$backup_id"
+sudo -u postgres createdb -O borstimon borstimon_restore
+sudo -u borstimon /usr/local/bin/borstimon restore "$backup_id" borstimon_restore /var/lib/borstimon/recovery
+sudo -u borstimon psql -X -d borstimon_restore -c 'SELECT count(*) FROM devices'
+```
+
+`restore` prüft beide Teile erneut. Der Befehl lehnt den Namen der Quelldatenbank, belegte Datenbanken und vorhandene Zielverzeichnisse ab. Er stellt das Archiv mit `pg_restore` in einer Transaktion wieder her und legt `snmp.key` und `environment.json` im neuen Verzeichnis ab. Alte Sitzungen und ausstehende Alarmauswertungen werden entfernt, offene E-Mails storniert und laufende Messaufträge zurückgesetzt. Die aktive Installation bleibt unverändert. Nach einem Fehler nur ein vollständig geprüftes Ergebnis verwenden.
+
+**Umschalten im Wiederherstellungsfall** Erst die wiederhergestellten Geräte, Konten, Zeiträume und die gesicherten Einstellungen prüfen. Stoppe den Dienst vor dem Wechsel. Behalte die bisherige Datenbank und eine separat gesicherte Kopie des bisherigen Schlüssels für den Rückweg. Tausche die Datenbank und den zugehörigen Schlüssel immer gemeinsam aus. Für die Standardinstallation kann ein PostgreSQL-Administrator die bisherige Datenbank umbenennen und `borstimon_restore` den Namen `borstimon` geben. Installiere den wiederhergestellten Schlüssel als `/var/lib/borstimon/snmp.key` mit Eigentümer und Gruppe `borstimon` und Modus 0600. Übertrage benötigte Einstellungen aus `environment.json` gezielt in die Dienstkonfiguration. Starte BorstiMon, melde dich erneut an und prüfe aktuelle Messungen, Zugangsdaten und Mailversand. Für den Rückweg den Dienst stoppen und das bisherige Datenbank-Schlüssel-Paar wieder einsetzen.
+
+Abweichende Installationen müssen `BORSTIMON_DSN`, `BORSTIMON_BACKUP_DIR` und `STATE_DIRECTORY` bei den lokalen Befehlen passend setzen. Für ein anderes Sicherungsziel braucht der Dienst Schreibzugriff über `ReadWritePaths`. Der Export unterstützt die lokale Standardinstallation und einfache PostgreSQL-Verbindungen mit einem Host. Ohne `BORSTIMON_BACKUP_DIR` ist die Sicherungsfunktion im Entwicklungsbetrieb deaktiviert.
+
+
 ## Betrieb und Diagnose
 
 ```bash
@@ -294,7 +336,7 @@ go test -race ./...
 BORSTIMON_TEST_PING=1 BORSTIMON_TEST_DSN="host=/var/run/postgresql dbname=borstimon_test" go test -race -v ./...
 ```
 
-Der letzte Aufruf benötigt eine eigene Testdatenbank mit Rechten zum Erstellen eines Schemas sowie ICMP-Zugriff auf die Loopback-Adresse. Der Test legt ein temporäres Schema an und löscht es zum Abschluss. Die beiden Integrationstests lassen sich auch einzeln aktivieren.
+Der letzte Aufruf benötigt eine eigene Testdatenbank mit Rechten zum Erstellen eines Schemas sowie ICMP-Zugriff auf die Loopback-Adresse. Der Test legt ein temporäres Schema an und löscht es zum Abschluss. Die Integrationstests lassen sich auch einzeln aktivieren. Mit zusätzlichem `BORSTIMON_TEST_BACKUP=1` prüft der Test die Sicherung und Wiederherstellung über zwei temporäre Datenbanken. Dazu braucht die Testrolle das Recht zum Erstellen von Datenbanken sowie Zugriff auf `pg_dump` und `pg_restore`.
 
 ### Separate Oberflächendemo
 

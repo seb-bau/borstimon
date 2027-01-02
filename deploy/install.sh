@@ -10,6 +10,8 @@ if ! getent passwd borstimon >/dev/null; then
 fi
 test "$(id -gn borstimon)" = borstimon
 test "$(id -u borstimon)" -ne 0
+command -v pg_dump >/dev/null && command -v pg_restore >/dev/null || { echo "Bitte postgresql-client installieren." >&2; exit 1; }
+install -d -m 0700 -o borstimon -g borstimon /var/backups/borstimon
 systemctl start postgresql
 sql() {
     runuser -u postgres -- psql -X -v ON_ERROR_STOP=1 -At -d postgres -c "$1"
@@ -32,7 +34,7 @@ runuser -u borstimon -- psql -X -w -d borstimon -c 'SELECT 1' >/dev/null
 install -d -m 0755 /usr/local/bin /usr/share/borstimon
 install -m 0755 ./borstimon /usr/local/bin/borstimon.new
 mv -f /usr/local/bin/borstimon.new /usr/local/bin/borstimon
-install -m 0644 prototype/live.html prototype/live.js prototype/history.js prototype/dashboard.js prototype/discovery.js prototype/monitor.css prototype/accounts.js prototype/snmp.js prototype/ssh.js prototype/https.js prototype/alerts.js prototype/style.css prototype/borstimon.webp /usr/share/borstimon/
+install -m 0644 prototype/live.html prototype/live.js prototype/history.js prototype/dashboard.js prototype/system.js prototype/system.css prototype/discovery.js prototype/monitor.css prototype/accounts.js prototype/snmp.js prototype/ssh.js prototype/https.js prototype/alerts.js prototype/style.css prototype/borstimon.webp /usr/share/borstimon/
 install -m 0644 deploy/borstimon.service /etc/systemd/system/
 capability=/etc/systemd/system/borstimon.service.d/20-borstimon-ping.conf
 if diagnostic=$(LC_ALL=C runuser -u borstimon -- setpriv --no-new-privs /usr/bin/ping -n -q -c 1 -W 1 -- 127.0.0.1 2>&1); then

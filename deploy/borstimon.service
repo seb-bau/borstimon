@@ -11,6 +11,8 @@ StateDirectoryMode=0700
 Group=borstimon
 WorkingDirectory=/usr/share/borstimon
 Environment=BORSTIMON_WEB=/usr/share/borstimon
+Environment=BORSTIMON_BACKUP_DIR=/var/backups/borstimon
+ReadWritePaths=/var/backups/borstimon
 Environment=PATH=/usr/bin:/bin
 ExecStart=/usr/local/bin/borstimon
 Restart=on-failure
