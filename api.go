@@ -77,7 +77,7 @@ func monitoredRoutes(db *sql.DB, web string, key []byte, monitor *systemMonitor)
 	mux.HandleFunc("GET /api/system", monitor.status)
 	mux.HandleFunc("POST /api/system/backup", monitor.backupNow)
 	mux.HandleFunc("PUT /api/system/plan", monitor.setPlan)
-	for _, file := range []string{"live.html", "live.js", "history.js", "dashboard.js", "system.js", "system.css", "reports.js", "reports.css", "discovery.js", "batch.js", "monitor.css", "accounts.js", "snmp.js", "ssh.js", "https.js", "network.js", "alerts.js", "channels.js", "style.css", "borstimon.webp"} {
+	for _, file := range []string{"live.html", "live.js", "history.js", "dashboard.js", "system.js", "system.css", "reports.js", "reports.css", "discovery.js", "batch.js", "maps.js", "maps.css", "monitor.css", "accounts.js", "snmp.js", "ssh.js", "https.js", "network.js", "alerts.js", "channels.js", "style.css", "borstimon.webp"} {
 		path := "/" + file
 		if file == "live.html" {
 			path = "/{$}"
@@ -108,6 +108,8 @@ func monitoredRoutes(db *sql.DB, web string, key []byte, monitor *systemMonitor)
 	mux.HandleFunc("GET /api/discovery", discovery.list)
 	mux.HandleFunc("POST /api/discovery", discovery.adopt)
 	service.templateRoutes(mux)
+	service.mapRoutes(mux)
+	deviceRoute("POST /api/devices/{id}/lldp", service.readNeighbors)
 	mux.HandleFunc("PUT /api/batch/sensors", service.batchSensors)
 	mux.HandleFunc("PUT /api/batch/devices", service.moveDevices)
 	mux.HandleFunc("POST /api/batch/csv", service.importCSV)

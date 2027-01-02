@@ -32,7 +32,7 @@ CREATE TABLE IF NOT EXISTS ping_samples (
  problem text NOT NULL,
  PRIMARY KEY (sensor_id, measured_at)
 );
-CREATE INDEX IF NOT EXISTS ping_expiry ON ping_samples(measured_at);` + snmpSchema + alertSchema + incidentSchema + scheduleSchema + accountSchema + dependencySchema + dashboardSchema + pingStore.archiveSchema() + sensorStore.archiveSchema() + templateSchema + systemSchema + reportSchema + channelSchema
+CREATE INDEX IF NOT EXISTS ping_expiry ON ping_samples(measured_at);` + snmpSchema + alertSchema + incidentSchema + scheduleSchema + accountSchema + dependencySchema + dashboardSchema + pingStore.archiveSchema() + sensorStore.archiveSchema() + templateSchema + systemSchema + reportSchema + channelSchema + mapSchema
 
 type engine struct {
 	db    *sql.DB
