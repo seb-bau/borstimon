@@ -13,5 +13,6 @@ snmp.js
 ssh.js
 https.js
 alerts.js
+channels.js
 style.css
 borstimon.webp
