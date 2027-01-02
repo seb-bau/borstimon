@@ -12,10 +12,12 @@ import (
 	"log"
 	"mime"
 	"net"
+	"net/http"
 	"net/mail"
 	"net/smtp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -107,19 +109,21 @@ func (s sensorEngine) saveMail(ctx context.Context, c mailSettings, password str
 		return err
 	}
 	_, err = s.db.ExecContext(ctx, `WITH saved AS (UPDATE alert_mail SET config=$1,secret=$2 WHERE singleton)
- UPDATE alert_events SET delivery='cancelled' WHERE delivery='pending' AND NOT $3::boolean`, string(raw), c.secret, c.Enabled)
+ UPDATE alert_events SET delivery='cancelled' WHERE delivery='pending' AND channel_id=0 AND NOT $3::boolean`, string(raw), c.secret, c.Enabled)
 	return err
 }
 
 type notification struct {
-	id                        int64
-	happened                  time.Time
-	title, reason, recipients string
-	level, attempts           int
+	id, incident, device, source, rule, channel int64
+	notice                                      string
+	stage                                       int
+	happened                                    time.Time
+	title, reason, recipients                   string
+	level, attempts                             int
 }
 
 func (n notification) message(from string) string {
-	state := []string{"Entwarnung", "Warnung", "Kritisch", "Testnachricht"}[n.level]
+	state := n.heading()
 	subject := strings.Join(strings.Fields("[BorstiMon] "+state+" · "+n.title), " ")
 	if title := []rune(subject); len(title) > 180 {
 		subject = string(title[:179]) + "…"
@@ -207,6 +211,10 @@ func (s sensorEngine) sendMessage(ctx context.Context, c mailSettings, to, body 
 }
 
 func (s sensorEngine) sendNext(ctx context.Context) (bool, error) {
+	return s.sendNextFor(ctx, "", nil)
+}
+
+func (s sensorEngine) sendNextFor(ctx context.Context, kind string, transport http.RoundTripper) (bool, error) {
 	_, err := s.db.ExecContext(ctx, `UPDATE alert_events e SET delivery='cancelled'
  WHERE e.delivery='pending' AND (
  e.device_id IN (SELECT device_id FROM dependency_status WHERE blocker IS NOT NULL)
@@ -214,7 +222,7 @@ func (s sensorEngine) sendNext(ctx context.Context) (bool, error) {
  OR (e.source<0 AND NOT EXISTS(SELECT 1 FROM ping_sensors WHERE id=-e.source))
  OR (e.source>0 AND NOT EXISTS(SELECT 1 FROM snmp_sensors WHERE id=e.source))
  OR (e.attempts>0 AND EXISTS (SELECT 1 FROM alert_events newer WHERE newer.source=e.source
-   AND newer.rule_id=e.rule_id AND newer.id>e.id)))`)
+   AND newer.rule_id=e.rule_id AND newer.channel_id=e.channel_id AND newer.id>e.id AND newer.notice='change' AND newer.incident_id IS DISTINCT FROM e.incident_id)))`)
 	if err != nil {
 		return false, err
 	}
@@ -222,9 +230,10 @@ func (s sensorEngine) sendNext(ctx context.Context) (bool, error) {
 	err = s.db.QueryRowContext(ctx, `WITH candidate AS (
   SELECT e.id FROM alert_events e JOIN devices d ON d.id=e.device_id
   JOIN alert_rules r ON r.id=e.rule_id
+  LEFT JOIN alert_channels c ON c.id=e.channel_id
   LEFT JOIN ping_sensors p ON p.id=-e.source
   LEFT JOIN snmp_sensors s ON s.id=e.source
-  WHERE e.delivery='pending' AND e.next_try<=now() AND NOT coalesce(s.paused,p.paused,true)
+  WHERE ($1='' OR coalesce(c.kind,'mail')=$1) AND e.delivery='pending' AND e.next_try<=now() AND NOT coalesce(s.paused,p.paused,true)
   AND schedule_active(coalesce(s.schedule_id,p.schedule_id),now())
   AND d.id NOT IN (SELECT device_id FROM dependency_status WHERE blocker IS NOT NULL)
   AND NOT EXISTS (SELECT 1 FROM alert_windows w WHERE w.scope IN ('*','g:'||d.group_name,'d:'||d.id)
@@ -232,21 +241,36 @@ func (s sensorEngine) sendNext(ctx context.Context) (bool, error) {
   ORDER BY e.id LIMIT 1 FOR UPDATE OF e SKIP LOCKED)
  UPDATE alert_events e SET next_try=now()+interval '1 minute',attempts=attempts+1
  FROM candidate c WHERE e.id=c.id
- RETURNING e.id,e.happened,e.title,e.reason,e.recipients,e.level,e.attempts`).Scan(&n.id, &n.happened, &n.title, &n.reason, &n.recipients, &n.level, &n.attempts)
+ RETURNING e.id,e.happened,e.title,e.reason,e.recipients,e.level,e.attempts,e.channel_id,e.notice,e.stage,
+  coalesce(e.incident_id,0),e.device_id,e.source,e.rule_id`, kind).Scan(&n.id, &n.happened, &n.title, &n.reason, &n.recipients, &n.level, &n.attempts, &n.channel, &n.notice, &n.stage, &n.incident, &n.device, &n.source, &n.rule)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}
 	if err != nil {
 		return false, err
 	}
-	c, err := readMail(ctx, s.db)
-	if err != nil {
-		return false, err
-	}
 	delivery, problem := "sent", ""
-	if !c.Enabled {
-		delivery = "cancelled"
-	} else if err = s.deliver(ctx, c, n, nil); err != nil {
+	if n.channel == 0 {
+		c, readErr := readMail(ctx, s.db)
+		if readErr != nil {
+			return false, readErr
+		}
+		if !c.Enabled {
+			delivery = "cancelled"
+		} else {
+			err = s.deliver(ctx, c, n, nil)
+		}
+	} else {
+		c, readErr := s.readChannel(ctx, n.channel, n.id)
+		if errors.Is(readErr, sql.ErrNoRows) || readErr == nil && !c.Enabled {
+			delivery = "cancelled"
+		} else if readErr != nil {
+			err = errors.New("Kanalzugang nicht lesbar. Bitte neu speichern.")
+		} else {
+			err = c.post(ctx, n, transport)
+		}
+	}
+	if err != nil {
 		problem = err.Error()
 		delivery = "pending"
 		if n.attempts >= 5 {
@@ -260,6 +284,14 @@ func (s sensorEngine) sendNext(ctx context.Context) (bool, error) {
 }
 
 func (s sensorEngine) runMail(ctx context.Context, health *activity) {
+	var workers sync.WaitGroup
+	for _, kind := range []string{"mail", "teams", "telegram", "webhook"} {
+		workers.Go(func() { s.runDelivery(ctx, health, kind) })
+	}
+	workers.Wait()
+}
+
+func (s sensorEngine) runDelivery(ctx context.Context, health *activity, kind string) {
 	ticker := time.NewTicker(2 * time.Second)
 	defer ticker.Stop()
 	for {
@@ -269,10 +301,10 @@ func (s sensorEngine) runMail(ctx context.Context, health *activity) {
 		case <-ticker.C:
 		}
 		for ctx.Err() == nil {
-			sent, err := s.sendNext(ctx)
+			sent, err := s.sendNextFor(ctx, kind, nil)
 			health.beat(err)
 			if err != nil {
-				log.Printf("Mailversand: %v", err)
+				log.Printf("Benachrichtigungsversand: %v", err)
 				break
 			}
 			if !sent {

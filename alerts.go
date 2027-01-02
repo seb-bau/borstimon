@@ -66,6 +66,10 @@ type alertRule struct {
 	Warning, Critical        *float64
 	Count                    int
 	Recipients               string
+	NoMail                   bool         `json:",omitempty"`
+	Channels                 []int64      `json:",omitempty"`
+	Reminder                 int          `json:",omitempty"`
+	Stages                   []escalation `json:",omitempty"`
 }
 
 type alertPoint struct {
@@ -245,9 +249,9 @@ func (p alertPoint) apply(ctx context.Context, tx *sql.Tx, rules ruleSet, states
 		if next == prev {
 			continue
 		}
-		var incident int64
+		event := noticeEvent{kind: "change", source: p.source, device: p.device, happened: p.measured, title: p.title(metric), reason: reason, level: level}
 		if next == (alertState{}) {
-			if err := tx.QueryRowContext(ctx, "DELETE FROM alert_states WHERE source=$1 AND rule_id=$2 RETURNING incident_id", p.source, rule.ID).Scan(&incident); err != nil {
+			if err := tx.QueryRowContext(ctx, "DELETE FROM alert_states WHERE source=$1 AND rule_id=$2 RETURNING incident_id,since,stage", p.source, rule.ID).Scan(&event.incident, &event.since, &event.stage); err != nil {
 				return err
 			}
 		} else {
@@ -257,7 +261,7 @@ func (p alertPoint) apply(ctx context.Context, tx *sql.Tx, rules ruleSet, states
     acknowledged_at=CASE WHEN excluded.level<=alert_states.level THEN alert_states.acknowledged_at END,
     acknowledged_by=CASE WHEN excluded.level<=alert_states.level THEN alert_states.acknowledged_by END,
     since=CASE WHEN alert_states.level=0 THEN excluded.since ELSE alert_states.since END
-    RETURNING incident_id`, p.source, rule.ID, next.Level, next.Streak, next.Reason, p.measured).Scan(&incident)
+    RETURNING incident_id,since,stage,acknowledged_at IS NOT NULL`, p.source, rule.ID, next.Level, next.Streak, next.Reason, p.measured).Scan(&event.incident, &event.since, &event.stage, &event.acknowledged)
 			if err != nil {
 				return err
 			}
@@ -266,23 +270,12 @@ func (p alertPoint) apply(ctx context.Context, tx *sql.Tx, rules ruleSet, states
 		if next.Level == prev.Level {
 			continue
 		}
-		recipients := rule.Recipients
-		if recipients == "" {
-			recipients = mail.Recipients
-		}
-		delivery := "off"
-		if mail.Enabled && (level > 0 || rule.Recovery) {
-			delivery = "pending"
-		}
 		if prev.Level > 0 && next.Level > prev.Level {
-			if _, err := tx.ExecContext(ctx, `INSERT INTO incident_notes(incident_id,author,action) VALUES($1,'','escalate')`, incident); err != nil {
+			if _, err := tx.ExecContext(ctx, `INSERT INTO incident_notes(incident_id,author,action) VALUES($1,'','escalate')`, event.incident); err != nil {
 				return err
 			}
 		}
-		_, err := tx.ExecContext(ctx, `INSERT INTO alert_events(happened,device_id,source,rule_id,title,reason,level,recipients,delivery,incident_id)
-   VALUES($1,$2,$3,$4,$5,$6,$7,$8,CASE WHEN $7>0 AND $9='pending' AND EXISTS(
-    SELECT 1 FROM alert_states WHERE incident_id=$10 AND acknowledged_at IS NOT NULL) THEN 'cancelled' ELSE $9 END,$10)`, p.measured, p.device, p.source, rule.ID, p.title(metric), reason, level, recipients, delivery, incident)
-		if err != nil {
+		if err := rule.enqueue(ctx, tx, event, mail); err != nil {
 			return err
 		}
 	}
@@ -370,6 +363,10 @@ func (s sensorEngine) runAlerts(ctx context.Context, health *activity) {
 				break
 			}
 			if n < 256 {
+				if err := s.dueNotices(ctx, time.Now()); err != nil && ctx.Err() == nil {
+					health.beat(err)
+					log.Printf("Erinnerungen: %v", err)
+				}
 				break
 			}
 		}

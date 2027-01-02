@@ -452,3 +452,17 @@ form > small:not(:empty) { margin:-9px 0 16px }
   .incidentRow { flex-wrap:wrap }
   .incidentRow > button { margin-right:9px; padding:6px }
 }
+
+#noticeOptions { border:1px solid var(--line); padding:12px 15px; border-radius:12px; margin:10px 0 16px }
+#noticeOptions summary { cursor:pointer; font-weight:600; color:var(--accent) }
+#noticeOptions p,#channelTarget p { margin:12px 0 }
+.channelChoices { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr)); gap:0 12px; margin-bottom:12px }
+.channelChoices .check input { flex:none }
+.channelChoices .check { border-top:0; padding:6px 0 }
+.noticeStage { padding:12px 14px; background:var(--bg); border:1px solid var(--line); border-radius:10px; margin-bottom:10px }
+.noticeStage h3 { margin:0 }
+.noticeStage .row { margin-bottom:10px }
+.noticeStage .row button { padding:6px 10px }
+#channelTarget .systemNote { padding:10px 14px; border-radius:8px }
+#alarmTabs button { padding-inline:9px }
+

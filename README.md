@@ -80,7 +80,7 @@ Nach der Anmeldung öffnet sich das **Dashboard**. Die Kacheln zählen Sensoren.
 
 - **Aktive Alarme** zeigt bis zu vier laufende Alarme mit den noch nicht quittierten zuerst. Innerhalb beider Gruppen stehen kritische Alarme vor Warnungen. Über **Alle anzeigen** erreichst du die vollständige Liste. Eine Zeile öffnet direkt den Sensor. Ein Sensorfehler kann schon sichtbar sein, bevor die eingestellte Zahl aufeinanderfolgender Messungen einen Alarm auslöst.
 - **Live-Verläufe** zeigt bis zu drei Sensoren der letzten Stunde. Markierte Sensoren haben Vorrang. Freie Plätze werden mit anderen Sensoren mit Messwert aufgefüllt. Für Traffic gibt es zwei Kurven. Lücken im Verlauf bleiben sichtbar.
-- **Geräte**, **Sensoren** und **Favoriten** lassen sich durchsuchen und nach Status filtern. Der Stern speichert ein Gerät oder einen Sensor für dein Konto. Auch Lesekonten können eigene Favoriten verwalten und aktive Alarme ansehen. Für Alarmregeln, Protokoll, E-Mail und Wartungsfenster sind Administratorrechte erforderlich.
+- **Geräte**, **Sensoren** und **Favoriten** lassen sich durchsuchen und nach Status filtern. Der Stern speichert ein Gerät oder einen Sensor für dein Konto. Auch Lesekonten können eigene Favoriten verwalten und aktive Alarme ansehen. Für Alarmregeln, Protokoll, Kanäle, E-Mail und Wartungsfenster sind Administratorrechte erforderlich.
 - **Gerätebaum** zeigt Untergruppen, wenn Gruppennamen Schrägstriche enthalten, etwa `Büro/Server/Linux`. Das dient der Navigation. Für Zugänge, Alarmregeln und Wartungsfenster zählt weiterhin der vollständige Gruppenname. Eine Regel für `Büro` wird also nicht automatisch auf `Büro/Server` angewendet. Über **…** an einer Gruppe mit eigenen Geräten verwaltest du diese Einstellungen.
 - **Vollbild** blendet die Seitenleiste aus. Falls der Browser es erlaubt, öffnet sich die Ansicht im nativen Vollbild. Mit **Esc** oder der Schaltfläche oben rechts kehrst du zurück. Der Hell- oder Dunkelmodus folgt zunächst der Systemeinstellung. Eine manuelle Auswahl bleibt pro Konto im Browser gespeichert.
 
@@ -204,13 +204,13 @@ Eine neue Adresse entfernt die eigenen SNMP- und SSH-Zugänge sowie die bestäti
 
 ## Alarme und Benachrichtigungen
 
-Öffne im Seitenmenü **Alarme → Benachrichtigungen**. **Aktive Alarme** zeigt die aktuelle Stufe, die Ursache und die Herkunft der Regel. **Sensor** öffnet die Messwerte. Das **Protokoll** zeigt die letzten 100 Zustandswechsel einschließlich Versandstatus. BorstiMon bewahrt die Ereignisse 30 Tage auf.
+Öffne im Seitenmenü **Alarme → Benachrichtigungen**. **Aktive Alarme** zeigt die aktuelle Stufe, die Ursache und die Herkunft der Regel. **Sensor** öffnet die Messwerte. Das **Protokoll** zeigt die letzten 100 Einträge mit Kanal, Anlass und Versandstatus. BorstiMon bewahrt die Ereignisse 30 Tage auf.
 
 ### Alarme quittieren und kommentieren
 
 Öffne im Dashboard oder unter **Alarme** die Aktion **Bearbeiten**. Als Administrator kannst du eine Störung quittieren, Kommentare mit bis zu 1.000 Zeichen hinterlassen und einen Administrator als Bearbeiter zuweisen. Schicke jeden Eintrag über die passende Schaltfläche ab. Ein Kommentar kann auch direkt mit der Quittierung oder Zuweisung gespeichert werden. Im Verlauf stehen Zeitpunkt und Benutzername. Lesekonten sehen den Quittierungsstatus, aber keine Kommentare oder Bearbeiter.
 
-Eine Quittierung lässt den Alarm und die Messwerte sichtbar. Sie verwirft ausstehende Alarmmails für diese Störung. Eine laufende SMTP-Übertragung kann bereits zugestellt werden. Bei einer Eskalation von Warnung auf kritisch hebt BorstiMon die Quittierung auf und benachrichtigt wieder gemäß Alarmregel. Der Bearbeiter bleibt zugewiesen. Über **Verlauf → Quittierung aufheben** kannst du den Alarm selbst wieder öffnen. Verworfene Nachrichten werden dabei nicht erneut versandt.
+Eine Quittierung lässt den Alarm und die Messwerte sichtbar. Sie stoppt Erinnerungen und zeitgesteuerte Eskalationen und verwirft ausstehende Alarmnachrichten für diese Störung. Bereits gestartete Übertragungen können noch ankommen. Bei einer Eskalation von Warnung auf kritisch hebt BorstiMon die Quittierung auf und benachrichtigt wieder gemäß Alarmregel. Der Bearbeiter bleibt zugewiesen. Über **Verlauf → Quittierung aufheben** kannst du den Alarm selbst wieder öffnen. Verworfene Nachrichten werden dabei nicht erneut versandt.
 
 Eine Entwarnung beendet die Störung und wird wie konfiguriert verschickt. Beim nächsten Ausfall beginnt ein neuer Verlauf. Über **Benachrichtigungen → Protokoll → Verlauf** kannst du Einträge nachlesen, solange der zugehörige Zustandswechsel im Protokoll verfügbar ist. Die automatische Bereinigung entfernt Einträge, sobald es weder einen aktiven Alarm noch ein zugehöriges Ereignis gibt.
 
@@ -222,7 +222,7 @@ Eine Entwarnung beendet die Störung und wird wie konfiguriert verschickt. Beim 
 
 Der Beginn zählt mit, das Ende ist ausgeschlossen. Montag 22 Uhr bis 6 Uhr schließt den Dienstagmorgen ein. Gleiche Zeiten stehen für den ganzen ausgewählten Kalendertag. **Europe/Berlin** berücksichtigt die Zeitumstellung. **UTC** arbeitet ganzjährig ohne Umstellung.
 
-Außerhalb des Plans pausieren Messungen, Alarmauswertung und E-Mail-Versand für den Sensor. Im Graphen entstehen Lücken. Aktive Alarme bleiben gespeichert und sind während der Pause ausgeblendet. Der Sensor blockiert in dieser Zeit keine abhängigen Geräte. Eine manuelle Pause bleibt auch beim nächsten Zeitfenster bestehen.
+Außerhalb des Plans pausieren Messungen, Alarmauswertung und Benachrichtigungen für den Sensor. Im Graphen entstehen Lücken. Aktive Alarme bleiben gespeichert und sind während der Pause ausgeblendet. Der Sensor blockiert in dieser Zeit keine abhängigen Geräte. Eine manuelle Pause bleibt auch beim nächsten Zeitfenster bestehen.
 
 Unter **Alarme → Benachrichtigungen → Zeitpläne** siehst du die Anzahl der zugeordneten Sensoren. Änderungen gelten für alle Sensoren eines Plans. Zum Entfernen der Zuordnung wähle am Sensor **Zeitplan ändern → Rund um die Uhr**. Unbenutzte Pläne lassen sich zentral löschen. Neue Sensoren starten ohne zeitliche Einschränkung. Beim Klonen eines Geräts bleiben die Zuordnungen erhalten.
 
@@ -232,11 +232,11 @@ Wähle beim Anlegen oder Bearbeiten eines Geräts unter **Abhängig von** einen 
 
 1. Lege am Switch einen Ping-Sensor an.
 2. Wähle diesen Ping bei jedem angeschlossenen Server als Abhängigkeit.
-3. Bei vollständigem Paketverlust bleibt der Alarm des Switches sichtbar. BorstiMon markiert die betroffenen Server im Gerätebaum, nennt den Auslöser am Gerät und unterdrückt Folgealarme und deren E-Mails. Die Messwerte laufen weiter.
+3. Bei vollständigem Paketverlust bleibt der Alarm des Switches sichtbar. BorstiMon markiert die betroffenen Server im Gerätebaum, nennt den Auslöser am Gerät und unterdrückt Folgealarme und deren Benachrichtigungen. Die Messwerte laufen weiter.
 
 Jedes Gerät kann einen übergeordneten Sensor haben. Abhängigkeiten gelten über mehrere Ebenen. Schleifen sind ausgeschlossen. Als Ausfall gelten ein Messfehler, vollständiger Paketverlust, eine inaktive Schnittstelle oder ein inaktiver systemd-Dienst. Ein überschrittener Messwert allein sperrt keine anderen Geräte.
 
-Die Alarmauswertung wartet bei abhängigen Geräten auf eine aktuelle Prüfung der übergeordneten Sensoren, höchstens bis zum längsten zugehörigen Intervall plus 25 Sekunden nach dem Messzeitpunkt. So kann sie auch einen später gemeldeten Switch-Ausfall berücksichtigen. Nach Wiederherstellung entscheidet die nächste Messung des abhängigen Geräts. Bereits versandte E-Mails können nicht zurückgenommen werden. Pausierte Sensoren unterdrücken keine Alarme. Ausfallmeldungen älter als zwei Intervalle plus 30 Sekunden verlieren ihre Sperrwirkung. Beim Löschen des übergeordneten Sensors entfällt die direkte Abhängigkeit.
+Die Alarmauswertung wartet bei abhängigen Geräten auf eine aktuelle Prüfung der übergeordneten Sensoren, höchstens bis zum längsten zugehörigen Intervall plus 25 Sekunden nach dem Messzeitpunkt. So kann sie auch einen später gemeldeten Switch-Ausfall berücksichtigen. Nach Wiederherstellung entscheidet die nächste Messung des abhängigen Geräts. Bereits versandte Nachrichten können nicht zurückgenommen werden. Pausierte Sensoren unterdrücken keine Alarme. Ausfallmeldungen älter als zwei Intervalle plus 30 Sekunden verlieren ihre Sperrwirkung. Beim Löschen des übergeordneten Sensors entfällt die direkte Abhängigkeit.
 
 ### Alarmregeln und Vererbung
 
@@ -245,19 +245,50 @@ Die globale Regel **Sensorstatus** ist bei der ersten Einrichtung aktiv. Sie erf
 1. Öffne **Alarme → Benachrichtigungen → Alarmregeln** oder wähle **… → Alarmregeln** direkt an einer Gruppe im Gerätebaum.
 2. Wähle den Bereich und eine Messgröße. Ein Beispiel für **Festplattenbelegung** ist eine Warnung ab 85 % und ein kritischer Alarm ab 95 % nach drei aufeinanderfolgenden auffälligen Messungen.
 3. Wähle bei Bedarf **Kleiner oder gleich**, etwa für Resttage eines Zertifikats. Bei numerischen Regeln genügt auch eine einzelne Schwelle. Messwerte genau auf der Schwelle zählen mit.
-4. Übernimm die Standardempfänger oder trage eigene Empfänger ein. Entscheide, ob BorstiMon eine Entwarnung senden soll.
+4. Wähle unter **Sofort benachrichtigen** die gewünschten Kanäle. Für E-Mail kannst du die Standardempfänger übernehmen oder eigene Empfänger eintragen. Entscheide, ob BorstiMon eine Entwarnung senden soll.
 
 Je Messgröße gilt zuerst die Geräteeinstellung, dann die Regel der Gerätegruppe und schließlich die globale Regel. Neue Geräte erben die Regeln automatisch. Eine ausgeschaltete eigene Regel unterdrückt die geerbte Regel. **Wieder erben** entfernt die Ausnahme. Einstellungen für andere Messgrößen bleiben erhalten. Eine Änderung wird bei der nächsten Auswertung wirksam.
 
 CPU-, RAM- und Festplattenregeln gelten für SSH und SNMP. Weitere Messgrößen sind Ping-Latenz und Paketverlust, Empfang und Versand in Mbit/s, Betriebszeit in Sekunden, OID-Rohwerte, HTTPS-Antwortzeit und Zertifikatsrestlaufzeit. Die Regel für den Sensorstatus arbeitet unabhängig von numerischen Regeln. Bei mehreren OID-Sensoren eines Geräts gilt dieselbe Rohwertregel für alle.
 
-Bei gleichbleibender Alarmstufe verschickt BorstiMon keine Wiederholungsmeldungen. Die eingestellte Anzahl von Messungen gilt für den ersten Alarm. Wechsel zwischen Warnung und kritisch sowie die Rückkehr zum Normalzustand werden direkt erfasst. Eine fehlende Zahl erzeugt keine falsche Entwarnung. Messungen und ausstehende Benachrichtigungen werden in PostgreSQL gespeichert.
+Ohne Erinnerungen und Eskalationsstufen meldet BorstiMon nur Zustandswechsel. Die eingestellte Anzahl von Messungen gilt für den ersten Alarm. Wechsel zwischen Warnung und kritisch sowie die Rückkehr zum Normalzustand werden direkt erfasst. Eine fehlende Zahl erzeugt keine falsche Entwarnung. Messungen und ausstehende Benachrichtigungen werden in PostgreSQL gespeichert.
+
+### Microsoft Teams, Telegram und Webhooks
+
+Öffne als Administrator **Alarme → Benachrichtigungen → Kanäle → Kanal hinzufügen**. Gib dem Ziel einen eindeutigen Namen, etwa „Leitstelle“. Du kannst mehrere Ziele desselben Typs anlegen. Diese Kanäle funktionieren unabhängig von SMTP.
+
+| Kanal | Einrichtung |
+| --- | --- |
+| Microsoft Teams | Erstelle in Teams einen Workflow, der Webhook-Anfragen ohne Microsoft-Anmeldung annimmt und die mitgelieferte Adaptive Card im gewünschten Chat oder Kanal veröffentlicht. Füge die HTTPS-Adresse des Triggers ein. Halte die vollständige URL geheim. |
+| Telegram | Starte den Chat mit dem Bot oder füge ihn mit Senderecht zur Gruppe hinzu. Trage das Bot-Token und die numerische Chat-ID ein. Für öffentliche Kanäle geht auch `@kanalname`. |
+| Webhook | Trage die HTTPS-Adresse und bei Bedarf ein Bearer-Token ein. Das Ziel muss JSON per POST annehmen und mit einem HTTP-Status von 200 bis 299 antworten. BorstiMon folgt keinen Weiterleitungen. |
+
+Speichere den Kanal und wähle **Testen**. Die bestätigte Testnachricht geht auch an ausgeschaltete Kanäle. **Vom Dienst angenommen** bestätigt die Annahme der Anfrage. Prüfe im Ziel, ob die Nachricht dort erscheint. Aktiviere den automatischen Versand und wähle das Ziel in einer Alarmregel aus. Vorhandene Regeln behalten beim Update ihre bisherigen E-Mail-Einstellungen.
+
+BorstiMon speichert Adressen, Token und Chat-IDs verschlüsselt. Beim Bearbeiten bleiben die Zugangsfelder leer. Lass sie unverändert, um den Zugang zu behalten, oder gib zum Wechsel alle Daten des Ziels neu ein. Beim Zielwechsel oder Ausschalten verwirft BorstiMon die ausstehenden Nachrichten dieses Kanals. Entferne einen Kanal vor dem Löschen aus allen Regeln und Stufen.
+
+Ein Webhook enthält `event_id`, `incident_id`, `device_id`, `source`, `rule_id`, `event`, `stage`, `level`, `title`, `reason` und `time` (RFC 3339). `event` unterscheidet Zustandswechsel (`change`), Eskalation (`escalation`), Erinnerung (`reminder`) und Test (`test`). `level` ist 0 für Entwarnung, 1 für Warnung, 2 für kritisch und 3 für Tests. `stage` beginnt bei 0. Für die Zuordnung zur Störung dient `incident_id`. Erkenne wiederholte Zustellversuche an derselben `event_id`. Bei Tests sind die IDs 0.
+
+### Erinnerungen und Eskalationsstufen
+
+Öffne in der Alarmregel **Erinnerungen und Eskalationsstufen**. Die Einstellungen werden zusammen mit der Regel vererbt. Standardmäßig gibt es keine Stufen und das Erinnerungsintervall ist 0 (aus).
+
+- Lege bis zu drei Stufen mit steigenden Zeiten von 1 bis 10.080 Minuten seit Alarmbeginn an. Wähle pro Stufe mindestens einen Kanal oder trage eigene E-Mail-Empfänger ein. E-Mail setzt aktivierten SMTP-Versand voraus.
+- Jede Stufe benachrichtigt ihre eigenen Ziele. Erinnerungen gehen im eingestellten Abstand an alle bisherigen Ziele. Eine neue Stufe oder ein Wechsel der Alarmstärke startet das Erinnerungsintervall neu. Bei gleichzeitigem Termin hat die Stufe Vorrang.
+- Eine Quittierung stoppt beide Funktionen. Bei aktivierter Entwarnung informiert BorstiMon nach der Behebung auch die Ziele der bereits erreichten Stufen.
+- Der Zeitplan bleibt nach einem Neustart erhalten. Während Wartung, Sensorpausen, gesperrten Abhängigkeiten und außerhalb der Messzeiten ruht der Versand. Die Zeit seit Alarmbeginn läuft weiter. Bei mehreren überfälligen Stufen fasst BorstiMon deren Ziele zusammen und überspringt verpasste Erinnerungsintervalle.
+
+**Beispiel für die Bereitschaft**
+
+Wähle Teams als sofortiges Ziel, Telegram für Stufe 1 nach 15 Minuten und einen Webhook für Stufe 2 nach 30 Minuten. Bei einem Erinnerungsintervall von 10 Minuten erinnert BorstiMon nach 10 Minuten in Teams und nach 25 Minuten in Teams und Telegram. Bleibt die Störung offen und unquittiert, erhalten ab Minute 40 alle drei Ziele die Erinnerungen.
+
+Die Versandwege arbeiten unabhängig voneinander. Bei Fehlern folgen bis zu vier weitere Versuche nach 1, 4, 9 und 16 Minuten. Das Protokoll zeigt Fehler und den nächsten Versuch an.
 
 ### E-Mail einrichten
 
 Öffne **Alarme → Benachrichtigungen → E-Mail**. Trage SMTP-Server, Port, Absender und bis zu 20 durch Kommas getrennte Empfänger ein. BorstiMon unterstützt STARTTLS (typisch Port 587) und direktes TLS (typisch Port 465) mit Zertifikatsprüfung. Für die optionale Anmeldung benötigt der Server AUTH PLAIN über die verschlüsselte Verbindung. Ein leeres Passwortfeld behält das gespeicherte Passwort bei unverändertem Zugang. Bei einem Server-, Port-, Verschlüsselungs- oder Benutzerwechsel muss das Passwort neu eingegeben werden.
 
-Speichere die Einstellungen und verwende **Testmail senden**. Die Testmail geht nach Bestätigung an die gespeicherten Standardempfänger. Aktiviere anschließend den automatischen Versand und speichere erneut. Frühere Ereignisse ohne Versand werden nicht nachträglich verschickt. **An SMTP übergeben** bestätigt die Annahme durch den Mailserver. Bei Fehlern folgen bis zu vier weitere Versuche nach 1, 4, 9 und 16 Minuten. Das Protokoll zeigt Fehler und den nächsten Versuch an.
+Speichere die Einstellungen und verwende **Testmail senden**. Die Testmail geht nach Bestätigung an die gespeicherten Standardempfänger. Aktiviere anschließend den automatischen Versand und speichere erneut. Frühere Ereignisse ohne Versand werden nicht nachträglich verschickt. **An SMTP übergeben** bestätigt die Annahme durch den Mailserver.
 
 ### Wartungsfenster
 
@@ -356,7 +387,7 @@ Bei systemd liegt der Schlüssel für die verschlüsselten Communities, SSH-Anme
 
 Unter **System** sehen Administratoren die laufende Version, Dienstlaufzeit, CPU- und RAM-Auslastung des Linux-Servers sowie die Größe der PostgreSQL-Datenbank. Builds mit Git-Metadaten zeigen die Kurzkennung des Commits. Die beiden Kurven verwenden Messungen aus `/proc` im Abstand von fünf Sekunden. Der Dienst behält bis zu fünf Minuten im Arbeitsspeicher. Nach einem Neustart beginnen die Kurven neu.
 
-**Monitoring-Engine** zeigt die Lebenszeichen von Ping-Planung, SNMP/SSH/HTTPS-Planung, Alarmauswertung, E-Mail-Versand und Archivierung. Die Fehlerzähler gelten seit dem Dienststart und betreffen die internen Aufgaben. Sensoralarme bleiben unter **Alarme**. Unter **Wartende Messungen** stehen fällige, noch nicht gestartete Sensoren. Ab 30 Sekunden Rückstand wird die Wartezeit farblich hervorgehoben. Der Versand zeigt wartende Nachrichten und endgültig fehlgeschlagene E-Mails der letzten 24 Stunden. Ein Ausfall des gesamten Servers erfordert eine unabhängige Überwachung von außen.
+**Monitoring-Engine** zeigt die Lebenszeichen von Ping-Planung, SNMP/SSH/HTTPS-Planung, Alarmauswertung, Benachrichtigungen und Archivierung. Die Fehlerzähler gelten seit dem Dienststart und betreffen die internen Aufgaben. Sensoralarme bleiben unter **Alarme**. Unter **Wartende Messungen** stehen fällige, noch nicht gestartete Sensoren. Ab 30 Sekunden Rückstand wird die Wartezeit farblich hervorgehoben. Der Versand zeigt wartende Nachrichten und endgültig fehlgeschlagene Nachrichten der letzten 24 Stunden. Ein Ausfall des gesamten Servers erfordert eine unabhängige Überwachung von außen.
 
 ### Datensicherung einrichten
 
@@ -387,9 +418,9 @@ sudo -u borstimon /usr/local/bin/borstimon restore "$backup_id" borstimon_restor
 sudo -u borstimon psql -X -d borstimon_restore -c 'SELECT count(*) FROM devices'
 ```
 
-`restore` prüft beide Teile erneut. Der Befehl lehnt den Namen der Quelldatenbank, belegte Datenbanken und vorhandene Zielverzeichnisse ab. Er stellt das Archiv mit `pg_restore` in einer Transaktion wieder her und legt `snmp.key` und `environment.json` im neuen Verzeichnis ab. Alte Sitzungen und ausstehende Alarmauswertungen werden entfernt, offene E-Mails storniert und laufende Messaufträge zurückgesetzt. Die aktive Installation bleibt unverändert. Nach einem Fehler nur ein vollständig geprüftes Ergebnis verwenden.
+`restore` prüft beide Teile erneut. Der Befehl lehnt den Namen der Quelldatenbank, belegte Datenbanken und vorhandene Zielverzeichnisse ab. Er stellt das Archiv mit `pg_restore` in einer Transaktion wieder her und legt `snmp.key` und `environment.json` im neuen Verzeichnis ab. Alte Sitzungen und ausstehende Alarmauswertungen werden entfernt, ausstehende Benachrichtigungen storniert und laufende Messaufträge zurückgesetzt. Die aktive Installation bleibt unverändert. Nach einem Fehler nur ein vollständig geprüftes Ergebnis verwenden.
 
-**Umschalten im Wiederherstellungsfall** Erst die wiederhergestellten Geräte, Konten, Zeiträume und die gesicherten Einstellungen prüfen. Stoppe den Dienst vor dem Wechsel. Behalte die bisherige Datenbank und eine separat gesicherte Kopie des bisherigen Schlüssels für den Rückweg. Tausche die Datenbank und den zugehörigen Schlüssel immer gemeinsam aus. Für die Standardinstallation kann ein PostgreSQL-Administrator die bisherige Datenbank umbenennen und `borstimon_restore` den Namen `borstimon` geben. Installiere den wiederhergestellten Schlüssel als `/var/lib/borstimon/snmp.key` mit Eigentümer und Gruppe `borstimon` und Modus 0600. Übertrage benötigte Einstellungen aus `environment.json` gezielt in die Dienstkonfiguration. Starte BorstiMon, melde dich erneut an und prüfe aktuelle Messungen, Zugangsdaten und Mailversand. Für den Rückweg den Dienst stoppen und das bisherige Datenbank-Schlüssel-Paar wieder einsetzen.
+**Umschalten im Wiederherstellungsfall** Erst die wiederhergestellten Geräte, Konten, Zeiträume und die gesicherten Einstellungen prüfen. Stoppe den Dienst vor dem Wechsel. Behalte die bisherige Datenbank und eine separat gesicherte Kopie des bisherigen Schlüssels für den Rückweg. Tausche die Datenbank und den zugehörigen Schlüssel immer gemeinsam aus. Für die Standardinstallation kann ein PostgreSQL-Administrator die bisherige Datenbank umbenennen und `borstimon_restore` den Namen `borstimon` geben. Installiere den wiederhergestellten Schlüssel als `/var/lib/borstimon/snmp.key` mit Eigentümer und Gruppe `borstimon` und Modus 0600. Übertrage benötigte Einstellungen aus `environment.json` gezielt in die Dienstkonfiguration. Starte BorstiMon, melde dich erneut an und prüfe aktuelle Messungen, Zugangsdaten und Benachrichtigungen. Für den Rückweg den Dienst stoppen und das bisherige Datenbank-Schlüssel-Paar wieder einsetzen.
 
 Abweichende Installationen müssen `BORSTIMON_DSN`, `BORSTIMON_BACKUP_DIR` und `STATE_DIRECTORY` bei den lokalen Befehlen passend setzen. Für ein anderes Sicherungsziel braucht der Dienst Schreibzugriff über `ReadWritePaths`. Der Export unterstützt die lokale Standardinstallation und einfache PostgreSQL-Verbindungen mit einem Host. Ohne `BORSTIMON_BACKUP_DIR` ist die Sicherungsfunktion im Entwicklungsbetrieb deaktiviert.
 

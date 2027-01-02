@@ -4,9 +4,9 @@ const alarmMetrics = {
   outgoing:'Versand (Mbit/s)',certificate:'Zertifikat (Resttage)',content:'HTTPS · Antwortzeit (ms)',
   uptime:'Betriebszeit (s)',oid:'SNMP · OID-Rohwert'
 }
-const alertTabs = {active:'Aktive Alarme',events:'Protokoll',rules:'Alarmregeln',windows:'Wartung',schedules:'Zeitpläne',mail:'E-Mail'}
+const alertTabs = {active:'Aktive Alarme',events:'Protokoll',rules:'Alarmregeln',channels:'Kanäle',windows:'Wartung',schedules:'Zeitpläne',mail:'E-Mail'}
 const alertLevels = ['Entwarnung','Warnung','Kritisch']
-const deliveryLabels = {off:'Ohne E-Mail',pending:'Versand ausstehend',sent:'An SMTP übergeben',failed:'Versand fehlgeschlagen',cancelled:'Versand verworfen'}
+const deliveryLabels = {off:'Kein Versand',pending:'Versand ausstehend',sent:'An SMTP übergeben',failed:'Versand fehlgeschlagen',cancelled:'Versand verworfen'}
 
 function alertScopes() {
   const values = new Map([['*','Alle Geräte']])
@@ -85,8 +85,9 @@ async function openAlerts(tab = 'active',scope = '*',notice = '',metric = 'statu
     const data = await request('','GET',undefined,'/api/alerts')
     if (!root.isConnected || !modal.open) return
     root.replaceChildren()
-    get('alarmNotice').textContent = notice || (!data.mail.Enabled && tab !== 'mail' ? 'Automatischer E-Mail-Versand ist ausgeschaltet.' : '')
-    if (tab === 'rules') submit = ruleEditor(root,scope,data.rules,metric)
+    get('alarmNotice').textContent = notice || (!data.mail.Enabled && !['channels','mail'].includes(tab) ? 'Automatischer E-Mail-Versand ist ausgeschaltet.' : '')
+    if (tab === 'channels') channelList(root,data.channels)
+    if (tab === 'rules') submit = ruleEditor(root,scope,data.rules,metric,data.channels)
     if (tab === 'windows') submit = windowEditor(root,scope,data.windows)
     if (tab === 'mail') submit = mailEditor(root,data.mail)
     if (tab === 'active' || tab === 'events') {
@@ -101,6 +102,11 @@ async function openAlerts(tab = 'active',scope = '*',notice = '',metric = 'statu
           const line = alertLine(root,item.group + ' / ' + item.name + ' · ' + item.sensor,
             alarmMetrics[item.metric] + ' · ' + item.reason + ' · seit ' + alertTime(item.since) +
             ' · Regel von ' + scopes.get(item.scope) + (device?.maintenance ? ' · Wartung' : ''),item.level)
+          if (item.stage || item.next) {
+            const stage = item.stage ? 'Eskalationsstufe ' + item.stage : ''
+            const next = item.next ? 'Nächste Benachrichtigung ab ' + alertTime(item.next) : ''
+            line.querySelector('div').append(textElement('small',[stage,next].filter(Boolean).join(' · ')))
+          }
           if (item.assignee) line.querySelector('div').append(textElement('small','Bearbeiter · ' + item.assignee))
           line.append(alertButton(item.ackBy ? 'Quittiert · ' + item.ackBy : 'Bearbeiten',() => openIncident(item.incident,tab)))
           line.append(alertButton('Sensor',() => {
@@ -110,7 +116,7 @@ async function openAlerts(tab = 'active',scope = '*',notice = '',metric = 'statu
         }
       } else {
         for (const item of list) {
-          let delivery = deliveryLabels[item.delivery]
+          let delivery = deliveryInfo(item)
           if (item.error) delivery += ' · ' + item.error
           if (item.delivery === 'pending' && item.attempts) delivery += ' · Neuer Versuch ab ' + alertTime(item.next_try)
           const line = alertLine(root,item.title,item.reason + ' · ' + alertTime(item.happened) + ' · ' + delivery,item.level)
@@ -125,7 +131,7 @@ async function openAlerts(tab = 'active',scope = '*',notice = '',metric = 'statu
 
 const scopeField = '<label>Geltungsbereich<select name="scope" id="alarmScope"></select></label>'
 
-function ruleEditor(root,scope,rules,initialMetric) {
+function ruleEditor(root,scope,rules,initialMetric,channels) {
   root.innerHTML = `<div class="alarmFields">${scopeField}<label>Messgröße<select name="metric" id="alarmMetric"></select></label></div>
     <p id="ruleSource"></p>
     <label class="check"><input type="checkbox" name="enabled">Alarmregel aktiv</label>
@@ -137,8 +143,17 @@ function ruleEditor(root,scope,rules,initialMetric) {
       </div>
     </div>
     <label>Aufeinanderfolgende Messungen bis zum Alarm<input name="count" type="number" min="1" max="100" required></label>
-    <label>Empfänger (optional)<input name="recipients" placeholder="Standardempfänger verwenden"></label>
-    <label class="check"><input type="checkbox" name="recovery">E-Mail bei Entwarnung</label>
+    <h3>Sofort benachrichtigen</h3>
+    <label class="check"><input type="checkbox" name="useMail">E-Mail</label>
+    <label>Empfänger (optional)<input name="recipients" type="email" multiple placeholder="Standardempfänger verwenden"></label>
+    <div class="channelChoices" id="directChannels"></div>
+    <label class="check"><input type="checkbox" name="recovery">Entwarnung an die bis dahin erreichten Ziele senden</label>
+    <details id="noticeOptions"><summary>Erinnerungen und Eskalationsstufen</summary>
+      <p>Nur für unquittierte Alarme. Erinnerungen gehen an alle bisherigen Ziele. Eine neue Stufe benachrichtigt ihre eigenen Ziele und startet das Erinnerungsintervall neu.</p>
+      <label>Alle wie viele Minuten erinnern? (0 = aus)<input type="number" name="reminder" min="0" max="10080" required></label>
+      <p>Bis zu drei Stufen mit steigenden Wartezeiten. Wähle pro Stufe mindestens einen Kanal oder eine E-Mail-Adresse.</p>
+      <div id="noticeStages"></div>
+    </details>
     <div class="actions"><button type="button" id="inheritRule"></button>
       <button class="primary">Regel speichern</button></div><h3>Wirksame Regeln</h3><div id="ruleList"></div>`
   alertScopeSelect(scope)
@@ -168,6 +183,7 @@ function ruleEditor(root,scope,rules,initialMetric) {
     fields.count.value = rule?.Count || 1
     fields.recovery.checked = rule?.Recovery ?? true
     fields.recipients.value = rule?.Recipients || ''
+    notificationEditor(rule,channels)
     get('inheritRule').hidden = !own
     get('inheritRule').textContent = key === '*' ? 'Regel löschen' : 'Wieder erben'
     get('inheritRule').onclick = () => {
@@ -192,7 +208,7 @@ function ruleEditor(root,scope,rules,initialMetric) {
     const limit = name => values.get(name) === '' ? null : Number(values.get(name))
     changeAlerts('/rules','PUT',{Scope:key,Metric:values.get('metric'),Enabled:values.has('enabled'),
       Below:values.get('direction') === 'below',Warning:limit('warning'),Critical:limit('critical'),
-      Count:Number(values.get('count')),Recipients:values.get('recipients'),Recovery:values.has('recovery')},'rules',key,'Regel gespeichert.')
+      Count:Number(values.get('count')),...notificationValues(values),Recovery:values.has('recovery')},'rules',key,'Regel gespeichert.')
   }
 }
 
@@ -293,7 +309,7 @@ async function openIncident(id,back) {
       level = current.level
       alertLine(root,title || 'Alarm',current.reason + ' · seit ' + alertTime(current.since),level)
       root.append(textElement('p',current.ackBy ? 'Quittiert von ' + current.ackBy + ' am ' + alertTime(current.ackAt) :
-        'Offen · Eine Quittierung stoppt ausstehende Alarmmails. Die Überwachung läuft weiter.'))
+        'Offen · Eine Quittierung stoppt ausstehende Meldungen, Erinnerungen und weitere Eskalationsstufen. Die Überwachung läuft weiter.'))
       const editor = document.createElement('div')
       editor.innerHTML = `<label>Kommentar<textarea rows="3" name="comment" maxlength="1000" placeholder="Was wurde geprüft?"></textarea></label>
         <div class="tools"><button class="primary" value="${current.ackBy ? 'reopen' : 'acknowledge'}">${current.ackBy ? 'Quittierung aufheben' : 'Quittieren'}</button>
