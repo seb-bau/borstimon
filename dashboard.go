@@ -25,15 +25,15 @@ const activeAlarms = `
  FROM alert_states a JOIN alert_rules r ON r.id=a.rule_id
  LEFT JOIN ping_sensors p ON p.id=a.ping_id LEFT JOIN snmp_sensors s ON s.id=a.sensor_id
  JOIN devices d ON d.id=coalesce(p.device_id,s.device_id)
- WHERE a.level>0 AND NOT coalesce(s.paused,p.paused)
+ WHERE a.level>0 AND NOT coalesce(s.paused,p.paused) AND schedule_active(coalesce(s.schedule_id,p.schedule_id),now())
  AND d.id NOT IN (SELECT device_id FROM dependency_status WHERE blocker IS NOT NULL)`
 
 const dashboardQuery = `SELECT json_build_object(
  'favorites',coalesce((SELECT json_agg(json_build_object('device',device_id,'source',coalesce(sensor_id,-ping_id)))
     FROM favorites WHERE username=$1),'[]'),
  'active',coalesce((SELECT json_agg(json_build_object('level',a.level,'since',a.since,
-   'device',d.id,'source',a.source,'reason',a.reason,'metric',r.metric)
-   ORDER BY a.level DESC,a.since DESC,a.source,a.rule_id)` + activeAlarms + `),'[]'))`
+   'device',d.id,'source',a.source,'reason',a.reason,'metric',r.metric,'incident',a.incident_id,'acknowledged',a.acknowledged_at IS NOT NULL)
+   ORDER BY a.acknowledged_at IS NULL DESC,a.level DESC,a.since DESC,a.source,a.rule_id)` + activeAlarms + `),'[]'))`
 
 func favorite(db *sql.DB, user account, w http.ResponseWriter, r *http.Request) {
 	var body struct{ Device, Source int64 }

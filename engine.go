@@ -32,7 +32,7 @@ CREATE TABLE IF NOT EXISTS ping_samples (
  problem text NOT NULL,
  PRIMARY KEY (sensor_id, measured_at)
 );
-CREATE INDEX IF NOT EXISTS ping_expiry ON ping_samples(measured_at);` + snmpSchema + alertSchema + accountSchema + dependencySchema + dashboardSchema + pingStore.archiveSchema() + sensorStore.archiveSchema() + templateSchema + systemSchema
+CREATE INDEX IF NOT EXISTS ping_expiry ON ping_samples(measured_at);` + snmpSchema + alertSchema + incidentSchema + scheduleSchema + accountSchema + dependencySchema + dashboardSchema + pingStore.archiveSchema() + sensorStore.archiveSchema() + templateSchema + systemSchema
 
 type engine struct {
 	db    *sql.DB
@@ -48,7 +48,7 @@ func (e engine) claim(ctx context.Context, limit int) ([]job, error) {
 	rows, err := e.db.QueryContext(ctx, `
  WITH due AS (
   SELECT id FROM ping_sensors
-  WHERE NOT paused AND next_run <= now() AND busy_until <= now()
+  WHERE NOT paused AND schedule_active(schedule_id,now()) AND next_run <= now() AND busy_until <= now()
   ORDER BY next_run,id LIMIT $1 FOR UPDATE SKIP LOCKED
  )
  UPDATE ping_sensors s SET busy_until=now()+interval '15 seconds',
@@ -80,7 +80,7 @@ func (e engine) measure(ctx context.Context, j job) error {
 	_, err := e.db.ExecContext(ctx, `
  WITH finished AS (
   UPDATE ping_sensors SET busy_until='-infinity'
-  WHERE id=$1 AND generation=$2 AND NOT paused RETURNING id
+  WHERE id=$1 AND generation=$2 AND NOT paused AND schedule_active(schedule_id,now()) RETURNING id
  ), recorded AS (
  INSERT INTO ping_samples(sensor_id,min_ms,avg_ms,max_ms,loss,problem)
  SELECT id,$3,$4,$5,$6,$7 FROM finished
