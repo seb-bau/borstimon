@@ -80,6 +80,7 @@ function getRoute(hash) {
 }
 
 function readRoute() {
+  selectedRows.clear()
   const route = getRoute(location.hash)
   page = route.page === 'system' && !account.admin ? 'dashboard' : route.page
   selected = route.id
@@ -511,6 +512,7 @@ function drawOverview() {
     return row && !row.device.blocker && !row.item.paused && !row.item.scheduledOff ? [{...row,alarm}] : []
   })
   const deviceRows = devices.map(device => ({device,status:device.blocker ? 'blocked' : deviceState(device)}))
+  get('importCSV').hidden = !account.admin || page !== 'devices'
   get('filters').hidden = page === 'dashboard' || page === 'system'
   get('openAlerts').hidden = !account.admin || page !== 'alarms'
   get('inventoryTools').hidden = !account.admin || !['devices','dashboard'].includes(page)
@@ -528,6 +530,7 @@ function drawOverview() {
     (matchesDevice(row.device,query) || row.item && sensorTitle(row.item).toLowerCase().includes(query) || row.alarm?.reason.toLowerCase().includes(query)))
   get('subtitle').textContent = filtered.length + ' von ' + entries.length + (entries.length === 1 ? ' Eintrag' : ' Einträgen')
   const panel = node('section','directory')
+  const selectRow = account.admin && ['devices','sensors'].includes(page) && entries.length ? directorySelection(panel,entries,filtered) : null
   if (!filtered.length) {
     if (query || filter) panel.append(empty('search','Keine Treffer','Ändere die Suche oder den Statusfilter.'))
     else if (page === 'favorites') panel.append(empty('star','Noch keine Favoriten','Markiere Geräte oder Sensoren mit dem Stern.'))
@@ -536,7 +539,9 @@ function drawOverview() {
   }
   pageNumber = Math.min(pageNumber,Math.max(0,Math.ceil(filtered.length/pageSize)-1))
   for (const row of filtered.slice(pageNumber*pageSize,(pageNumber+1)*pageSize)) {
-    panel.append(row.alarm ? alarmRow(row) : row.item ? sensorRow(row) : deviceRow(row))
+    const element = row.alarm ? alarmRow(row) : row.item ? sensorRow(row) : deviceRow(row)
+    if (selectRow) selectRow(element,row)
+    panel.append(element)
   }
   pagination(panel,filtered.length,pageNumber,index => {
     pageNumber = index

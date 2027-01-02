@@ -367,7 +367,7 @@ async function runTemplate(items,template,requested) {
       const item = items[next++]
       try {
         const result = await request('/' + item.id + '/template','POST',{
-          template:template.id,revision:template.revision,address:item.address,group:item.group
+          template:template.id,revision:template.revision,sensors:template.copy,address:item.address,group:item.group
         })
         added += result.added
         existing += result.existing

@@ -7,6 +7,7 @@ system.css
 reports.js
 reports.css
 discovery.js
+batch.js
 monitor.css
 accounts.js
 snmp.js

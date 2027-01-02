@@ -233,7 +233,10 @@ function deviceDialog(device,clone = false) {
     ${device ? '' : '<label>Gerätevorlage<select id="templateChoice"><option value="0">Ohne Vorlage</option></select></label><div id="templateSummary"></div>'}
     <label>Abhängig von<select name="dependency" id="dependency"><option value="0">Keinem Sensor</option></select></label>
     <small>Fällt dieser Sensor aus, laufen die Messungen weiter. Folgealarme werden unterdrückt.</small>
-    ${clone ? '<p>Alle Sensoren starten pausiert. Die Kopie erbt die Zugänge und Alarmregeln der Zielgruppe. Eigene Zugänge, SSH-Hostschlüssel und Messwerte werden nicht kopiert.</p>' : ''}
+    ${clone && sensorList(device).length ? `<div class="batchHeader"><label class="check"><input type="checkbox" id="cloneAll">Alle Sensoren</label>
+      <small id="cloneCount"></small></div><div class="batchScroll" id="cloneSensors"></div>
+      <label class="check"><input type="checkbox" id="cloneSchedules" checked>Zeitpläne übernehmen</label>` : ''}
+    ${clone ? '<p>Die kopierten Sensoren starten pausiert. Die Kopie erbt die Zugänge und Alarmregeln der Zielgruppe. Eigene Zugänge, SSH-Hostschlüssel und Messwerte werden nicht kopiert.</p>' : ''}
     ${edit ? '<small>Zum Verschieben einfach die Gruppe ändern. Leere Gruppen werden mit ihren Zugängen, Regeln und Wartungsfenstern entfernt.</small>' : ''}
     <div class="actions"><button value="save" class="primary">${clone ? 'Klonen' : 'Speichern'}</button>
     ${device ? '' : '<button value="add">Speichern und Sensor hinzufügen</button>'}</div>`,
@@ -241,6 +244,10 @@ function deviceDialog(device,clone = false) {
       const body = Object.fromEntries(fields)
       const template = selectedTemplate?.()
       body.dependency = Number(body.dependency)
+      if (clone && get('cloneSensors')) {
+        body.sources = Array.from(get('cloneSensors').querySelectorAll('input:checked'),box => Number(box.value))
+        body.withoutSchedules = !get('cloneSchedules').checked
+      }
       if (edit && body.address.trim() !== device.address &&
           !confirm('Adresse ändern? Eigene SNMP- und SSH-Zugänge sowie Hostschlüssel werden entfernt. Alle Sensoren außer Ping werden pausiert. Die Historie bleibt erhalten.')) return
       if (edit && body.group.trim() !== device.group && devices.filter(item => item.group === device.group).length === 1 &&
@@ -259,6 +266,7 @@ function deviceDialog(device,clone = false) {
         else if (next === 'add') sensorPicker(created)
       })
     })
+  if (clone && get('cloneSensors')) cloneChoices(device)
   if (!device) {
     const menu = get('templateChoice')
     templateAPI('/templates').then(templates => {
@@ -311,6 +319,7 @@ modal.addEventListener('close', () => {
 })
 get('search').oninput = () => { collapsed.clear(); renderTree() }
 get('addDevice').onclick = addDevice
+get('importCSV').onclick = importDevices
 get('openAlerts').onclick = () => openAlerts()
 get('openMenu').onclick = () => document.body.classList.add('menu')
 get('closeMenu').onclick = () => document.body.classList.remove('menu')
