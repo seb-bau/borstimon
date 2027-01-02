@@ -84,6 +84,29 @@ Nach der Anmeldung öffnet sich das **Dashboard**. Die Kacheln zählen Sensoren.
 - **Gerätebaum** zeigt Untergruppen, wenn Gruppennamen Schrägstriche enthalten, etwa `Büro/Server/Linux`. Das dient der Navigation. Für Zugänge, Alarmregeln und Wartungsfenster zählt weiterhin der vollständige Gruppenname. Eine Regel für `Büro` wird also nicht automatisch auf `Büro/Server` angewendet. Über **…** an einer Gruppe mit eigenen Geräten verwaltest du diese Einstellungen.
 - **Vollbild** blendet die Seitenleiste aus. Falls der Browser es erlaubt, öffnet sich die Ansicht im nativen Vollbild. Mit **Esc** oder der Schaltfläche oben rechts kehrst du zurück. Der Hell- oder Dunkelmodus folgt zunächst der Systemeinstellung. Eine manuelle Auswahl bleibt pro Konto im Browser gespeichert.
 
+## Netzwerkkarten und LLDP
+
+1. Öffne **Netzwerkkarten → Neue Karte**, gib einen Namen ein und markiere die Geräte. Mit dem Suchfeld kannst du nach Standort, Gruppe, Gerätename oder Adresse filtern. Ein Gerät kann auf mehreren Karten erscheinen.
+2. Wähle **LLDP erkennen**. BorstiMon fragt die Geräte der Karte mit eigenem oder geerbtem SNMPv2c- oder SNMPv3-Zugang ab. LLDP muss am Gerät aktiviert und die LLDP-MIB für diesen Zugang lesbar sein. Ein Nachbar kann auch ohne eigenen SNMP-Zugang erkannt werden, wenn er auf der Karte steht.
+3. Prüfe Geräte, Anschlüsse und Traffic-Sensoren in der Vorschau. Wähle die gewünschten Verbindungen und bestätige mit **Übernehmen**. Bei einer Karte ohne Verbindungen ist die automatische Anordnung vorausgewählt. **Verbinden** ergänzt manuell weitere Verbindungen.
+4. Ziehe Geräte an die gewünschte Stelle. BorstiMon speichert die Position beim Loslassen. **Anordnen** berechnet die Positionen aller Geräte neu. Ziehe die freie Fläche zum Verschieben der Ansicht. Nutze das Mausrad oder **+** und **−** zum Zoomen, **Einpassen** für die gesamte Karte und die Vollbildtaste in der Kopfzeile für die Wandanzeige.
+
+### Erkennung und Messwerte
+
+Die Erkennung läuft auf Anforderung. Sie liest LLDP-Nachbartabellen, lokale Portangaben und Managementadressen aus. Sie prüft ausschließlich bereits eingerichtete Geräte der Karte und kontaktiert keine gemeldeten Fremdadressen. Die Zuordnung vergleicht Management-IP, Chassis-ID und Systemnamen mit den Geräten der Karte und ihren LLDP-Angaben. Fehlende, mehrdeutige oder widersprüchliche Treffer erscheinen als Hinweise. Meldungen beider Seiten mit identischen Anschlüssen werden zusammengefasst. Verschiedene Portpaare können parallel bestehen.
+
+Wiederhole die Erkennung nach Umbauten. Sie ergänzt Verbindungen und löscht keine vorhandenen. Ein ausbleibender LLDP-Eintrag allein löst keinen Alarm aus. Pro Karte sind bis zu 1.000 Geräte und 4.096 Verbindungen möglich. Pro Gerät werden bis zu 2.048 Einträge je LLDP-Spalte verarbeitet. Mit **Anhalten** wartest du nur noch auf laufende Abfragen.
+
+- Der Gerätestatus und die Messwerte aktualisieren sich mit der Live-Ansicht. Ein Klick auf das Gerät öffnet dessen Sensoren.
+- Bei einer eindeutigen Übereinstimmung von Portname und Traffic-Sensor schlägt die Erkennung den Sensor vor. Ohne Zuordnung bleibt die Linie grau. Klicke auf die Verbindung oder öffne **Verbindungen** unter der Karte, um den Sensor eines der beiden Endpunkte zuzuordnen. Weitere Traffic-Sensoren legst du am Gerät unter **Sensor hinzufügen → Schnittstellen und Traffic** an.
+- Die Linie zeigt den Zustand dieses Sensors. **Port inaktiv** kennzeichnet einen gemeldeten Portausfall. Die Auslastung bezieht sich auf den höheren der beiden aktuellen Datenströme im Verhältnis zur gespeicherten Portgeschwindigkeit. Fehlt die Geschwindigkeit, erscheint die Empfangsrate. Die Details zeigen beide Richtungen aus Sicht des zugeordneten Geräts und führen zum Graphen.
+
+### Alarmabhängigkeiten und Rechte
+
+Über **Verbindung → Alarmabhängigkeit** bestimmst du das übergeordnete Gerät und den Sensor, dessen Ausfall die Folgealarme des anderen Geräts unterdrückt. Die Zuordnung gilt nach ausdrücklicher Bestätigung für das Gerät auf allen Karten und ersetzt eine eventuell bestehende Abhängigkeit. Kreise werden abgewiesen. Zum Aufheben wähle unter **Gerät bearbeiten → Abhängig von** den Eintrag **Keinem Sensor**.
+
+Lesekonten können Karten ansehen und navigieren. Änderungen, LLDP-Abfragen und Alarmabhängigkeiten sind Administratoren vorbehalten. **Bearbeiten** ändert Kartenname und Geräteauswahl oder löscht die Karte. Das Entfernen einer Verbindung oder Karte lässt Geräte, Sensoren, Messwerte und Alarmabhängigkeiten bestehen.
+
 ## Erste Messung
 
 1. Öffne [BorstiMon](http://127.0.0.1:8787) und melde dich an. Wähle **Gerät hinzufügen**.
