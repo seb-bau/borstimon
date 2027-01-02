@@ -1,0 +1,37 @@
+.systemMetrics,.systemPair { display:grid; gap:var(--gap); grid-template-columns:repeat(4,minmax(0,1fr)); margin-bottom:var(--gap) }
+.systemPair { grid-template-columns:repeat(2,minmax(0,1fr)) }
+.systemMetric { position:relative; padding:19px 20px; color:var(--muted) }
+.systemMetric > div { display:flex; align-items:center; gap:9px; font-size:13px; font-weight:550 }
+.systemMetric .glyph { color:var(--accent) }
+.systemMetric strong { display:block; font-size:clamp(23px,2vw,31px); letter-spacing:-.03em; color:var(--text); margin:8px 0 3px }
+.systemMetric.delayed strong { color:var(--caution) }
+.systemMetric:nth-child(2) .glyph,.systemMetric:nth-child(2) svg { color:var(--secondary) }
+.systemMetric > svg { display:block; width:100%; height:38px; margin:9px auto 0; color:var(--accent); background:linear-gradient(transparent 48%,var(--line) 50%,transparent 52%); border-bottom:1px solid var(--line) }
+.systemMetric > svg path { stroke:currentColor; stroke-width:2; fill:none; vector-effect:non-scaling-stroke }
+.systemSection .sectionHead { min-height:62px }
+.systemRow { display:flex; justify-content:space-between; gap:10px; align-items:center; margin:0 22px; padding:11px 0; min-height:44px }
+.systemRow + .systemRow,.backupList { border-top:1px solid var(--line) }
+.systemRow strong { font-weight:600; font-size:13px; text-align:right }
+.systemRow .caption { overflow-wrap:anywhere }
+.systemPair .systemSection { display:flex; flex-direction:column }
+.systemPair .systemRow { flex:1 }
+.backupList { max-height:260px; overflow:auto }
+.backupList small { font-family:monospace }
+.systemNote,.systemWarning { color:var(--muted); font-size:13px; padding:15px 22px; background:var(--bg) }
+.systemWarning { color:var(--caution); background:var(--warn-bg) }
+@media (max-width:1180px) {
+  .systemMetrics { grid-template-columns:repeat(2,minmax(0,1fr)) }
+}
+@media (max-width:900px) {
+  .systemPair { grid-template-columns:minmax(0,1fr) }
+}
+@media (max-width:600px) {
+  .systemMetric { padding:13px 10px }
+  .systemMetric > div { gap:5px; font-size:12px }
+  .systemMetric strong { font-size:20px }
+  .systemMetric small { font-size:11px }
+  .systemRow { margin:0 12px }
+  .systemSection .sectionHead { padding:14px 12px }
+  .systemRow strong { max-width:48% }
+  .systemNote,.systemWarning { padding:12px }
+}

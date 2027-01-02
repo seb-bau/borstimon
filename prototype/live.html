@@ -6,6 +6,7 @@
   <link rel="icon" href="borstimon.webp">
   <title>BorstiMon · Dashboard</title>
   <link rel="stylesheet" href="monitor.css">
+  <link rel="stylesheet" href="system.css">
   <script defer src="snmp.js"></script>
   <script defer src="ssh.js"></script>
   <script defer src="https.js"></script>
@@ -14,6 +15,7 @@
   <script defer src="dashboard.js"></script>
   <script defer src="history.js"></script>
   <script defer src="discovery.js"></script>
+  <script defer src="system.js"></script>
   <script defer src="live.js"></script>
 </head>
 <body class="signedOut">
@@ -39,6 +41,7 @@
       <a href="#sensors" data-icon="pulse">Sensoren</a>
       <a href="#alarms" data-icon="bell">Alarme <span id="alarmCount" hidden></span></a>
       <a href="#favorites" data-icon="star">Favoriten</a>
+      <a href="#system" id="systemLink" hidden data-icon="settings">System</a>
     </nav>
     <div class="treeHeading">Gerätebaum<button class="icon" id="fold" data-icon="fold" title="Alle Gruppen einklappen" aria-label="Alle Gruppen einklappen"></button></div>
     <div class="searchBox" data-icon="search"><input id="search" type="search" aria-label="Geräte suchen" placeholder="Gerät, Gruppe oder IP"></div>

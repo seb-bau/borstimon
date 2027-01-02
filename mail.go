@@ -254,7 +254,7 @@ func (s sensorEngine) sendNext(ctx context.Context) (bool, error) {
 	return true, err
 }
 
-func (s sensorEngine) runMail(ctx context.Context) {
+func (s sensorEngine) runMail(ctx context.Context, health *activity) {
 	ticker := time.NewTicker(2 * time.Second)
 	defer ticker.Stop()
 	for {
@@ -265,6 +265,7 @@ func (s sensorEngine) runMail(ctx context.Context) {
 		}
 		for ctx.Err() == nil {
 			sent, err := s.sendNext(ctx)
+			health.beat(err)
 			if err != nil {
 				log.Printf("Mailversand: %v", err)
 				break

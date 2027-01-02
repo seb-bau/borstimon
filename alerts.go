@@ -330,7 +330,7 @@ func (s sensorEngine) evaluateAlerts(ctx context.Context) (int, error) {
 	return len(points), tx.Commit()
 }
 
-func (s sensorEngine) runAlerts(ctx context.Context) {
+func (s sensorEngine) runAlerts(ctx context.Context, health *activity) {
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
 	var cleanup time.Time
@@ -350,6 +350,7 @@ func (s sensorEngine) runAlerts(ctx context.Context) {
 		}
 		for ctx.Err() == nil {
 			n, err := s.evaluateAlerts(ctx)
+			health.beat(err)
 			if err != nil {
 				log.Printf("Alarmauswertung: %v", err)
 				break

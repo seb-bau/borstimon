@@ -60,7 +60,7 @@ function linkTo(target,label,cls = '') {
   return a
 }
 
-const pages = {dashboard:'Dashboard', devices:'Geräte', sensors:'Sensoren', alarms:'Aktive Alarme', favorites:'Favoriten'}
+const pages = {dashboard:'Dashboard', devices:'Geräte', sensors:'Sensoren', alarms:'Aktive Alarme', favorites:'Favoriten', system:'System'}
 const labels = {ok:'In Ordnung',failed:'Fehler',warn:'Warnung',paused:'Pausiert',stale:'Veraltet',pending:'Ausstehend',blocked:'Abhängig',emptyDevice:'Ohne Sensor'}
 let page = 'dashboard'
 let pageNumber = 0
@@ -80,7 +80,7 @@ function getRoute(hash) {
 
 function readRoute() {
   const route = getRoute(location.hash)
-  page = route.page
+  page = route.page === 'system' && !account.admin ? 'dashboard' : route.page
   selected = route.id
   activeSensor = route.sensor
   metric = 'avg'
@@ -503,10 +503,11 @@ function drawOverview() {
     return row && !row.device.blocker && !row.item.paused ? [{...row,alarm}] : []
   })
   const deviceRows = devices.map(device => ({device,status:device.blocker ? 'blocked' : deviceState(device)}))
-  get('filters').hidden = page === 'dashboard'
+  get('filters').hidden = page === 'dashboard' || page === 'system'
   get('openAlerts').hidden = !account.admin || page !== 'alarms'
   get('inventoryTools').hidden = !account.admin || !['devices','dashboard'].includes(page)
   get('pageName').textContent = get('path').textContent = pages[page]
+  if (page === 'system') return drawSystem(board)
   const groups = new Set(devices.map(d => d.group)).size
   get('subtitle').textContent = devices.length + (devices.length === 1 ? ' Gerät' : ' Geräte') + ' in ' + groups + (groups === 1 ? ' Gruppe' : ' Gruppen')
   if (page === 'dashboard') return drawDashboard(board,rows,deviceRows,alarms)
@@ -572,6 +573,7 @@ function profileMenu(open) {
 }
 
 function startDashboard() {
+  get('systemLink').hidden = !account.admin
   get('identity').replaceChildren(textElement('strong',account.username),textElement('small',account.admin ? 'Administrator' : 'Leserechte'))
   get('avatar').textContent = account.username.slice(0,2).toUpperCase()
   get('openTemplates').onclick = () => openTemplates()

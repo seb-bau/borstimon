@@ -23,14 +23,42 @@ func main() {
 }
 
 func serve() error {
-	if _, err := exec.LookPath("ping"); err != nil {
-		return fmt.Errorf("iputils-ping fehlt: %w", err)
-	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	dsn := os.Getenv("BORSTIMON_DSN")
 	if dsn == "" {
 		dsn = "host=/var/run/postgresql dbname=borstimon user=borstimon sslmode=disable"
+	}
+	state := os.Getenv("STATE_DIRECTORY")
+	store := backupStore{dir: os.Getenv("BORSTIMON_BACKUP_DIR"), state: state, dsn: dsn}
+	if len(os.Args) > 1 && (os.Args[1] == "restore" || os.Args[1] == "verify") {
+		if store.state == "" {
+			store.state = "/var/lib/borstimon"
+		}
+		if store.dir == "" {
+			store.dir = "/var/backups/borstimon"
+		}
+		if os.Args[1] == "verify" && len(os.Args) == 3 {
+			if _, err := store.verify(os.Args[2]); err != nil {
+				return err
+			}
+			fmt.Println("Prüfsummen für Datenbank und Schlüsseldatei stimmen.")
+			return nil
+		}
+		if os.Args[1] == "restore" && len(os.Args) == 5 {
+			if err := store.restore(ctx, os.Args[2], os.Args[3], os.Args[4]); err != nil {
+				return err
+			}
+			fmt.Println("Wiederherstellung abgeschlossen. Ziel vor der Umschaltung prüfen.")
+			return nil
+		}
+		return errors.New("Aufruf: borstimon verify KENNUNG oder borstimon restore KENNUNG ZIELDATENBANK ZIELVERZEICHNIS")
+	}
+	if store.state == "" {
+		store.state = ".borstimon"
+	}
+	if _, err := exec.LookPath("ping"); err != nil {
+		return fmt.Errorf("iputils-ping fehlt: %w", err)
 	}
 	db, err := sql.Open("postgres", dsn+" connect_timeout=5 statement_timeout=10000 jit=off")
 	if err != nil {
@@ -52,25 +80,28 @@ func serve() error {
 	if _, err := os.Stat(web + "/live.html"); err != nil {
 		return err
 	}
-	key, err := loadKey(os.Getenv("STATE_DIRECTORY"))
+	key, err := loadKey(store.state)
 	if err != nil {
 		return err
 	}
-	server := http.Server{Addr: "127.0.0.1:8787", Handler: routes(db, web, key), ReadTimeout: 10 * time.Second, WriteTimeout: 20 * time.Second, IdleTimeout: 60 * time.Second}
+	monitor := newMonitor(db, store)
+	monitorDone := make(chan struct{})
+	go func() { defer close(monitorDone); monitor.run(ctx, key) }()
+	server := http.Server{Addr: "127.0.0.1:8787", Handler: monitoredRoutes(db, web, key, monitor), ReadTimeout: 10 * time.Second, WriteTimeout: 20 * time.Second, IdleTimeout: 60 * time.Second}
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		engine{db, runPing}.run(ctx)
+		engine{db, runPing}.run(ctx, &monitor.ping)
 	}()
 	sensorsDone := make(chan struct{})
-	go func() { defer close(sensorsDone); sensorEngine{db, key}.run(ctx) }()
+	go func() { defer close(sensorsDone); sensorEngine{db, key}.run(ctx, &monitor.sensors) }()
 	archiveDone := make(chan struct{})
-	go func() { defer close(archiveDone); runArchive(ctx, db) }()
+	go func() { defer close(archiveDone); runArchive(ctx, db, &monitor.archive) }()
 	alerts := sensorEngine{db, key}
 	alertsDone := make(chan struct{})
 	mailDone := make(chan struct{})
-	go func() { defer close(alertsDone); alerts.runAlerts(ctx) }()
-	go func() { defer close(mailDone); alerts.runMail(ctx) }()
+	go func() { defer close(alertsDone); alerts.runAlerts(ctx, &monitor.alerts) }()
+	go func() { defer close(mailDone); alerts.runMail(ctx, &monitor.mail) }()
 	failed := make(chan error, 1)
 	go func() {
 		log.Printf("BorstiMon läuft auf http://%s", server.Addr)
@@ -89,6 +120,7 @@ func serve() error {
 	<-alertsDone
 	<-mailDone
 	<-archiveDone
+	<-monitorDone
 	if errors.Is(err, http.ErrServerClosed) {
 		return nil
 	}

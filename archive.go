@@ -100,7 +100,7 @@ func (s sampleStore) compact(ctx context.Context, db *sql.DB, stage archiveStage
 	return count, err
 }
 
-func runArchive(ctx context.Context, db *sql.DB) {
+func runArchive(ctx context.Context, db *sql.DB, health *activity) {
 	timer := time.NewTimer(0)
 	defer timer.Stop()
 	for {
@@ -116,6 +116,7 @@ func runArchive(ctx context.Context, db *sql.DB) {
 					return
 				}
 				n, err := store.compact(ctx, db, stage, archiveBatchSize)
+				health.beat(err)
 				if err != nil && ctx.Err() == nil {
 					log.Printf("Archivierung %s (%d → %d s): %v", store.name, stage.from, stage.to, err)
 				} else if n == archiveBatchSize {

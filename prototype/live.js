@@ -138,7 +138,10 @@ async function refresh() {
   const current = ++generation
   loading = true
   try {
-    const [items,dashboard] = await Promise.all([request(''),request('/dashboard','GET',undefined,'/api')])
+    const [items,dashboard,system] = await Promise.all([
+      request(''),request('/dashboard','GET',undefined,'/api'),
+      page === 'system' && account.admin ? request('/system','GET',undefined,'/api') : null
+    ])
     if (current !== generation) return
     const item = items.find(row => row.id === selected)
     if (page === 'device' && !item) {
@@ -153,10 +156,11 @@ async function refresh() {
     const data = sensor ? await loadHistory(item,sensor) : null
     if (current !== generation) return
     const signature = JSON.stringify([items,dashboard,data?.now,location.hash,activeSensor,hours,metric,trafficView])
+    systemData = system
     devices = items
     overview = dashboard
     favorites = new Set(dashboard.favorites.map(f => f.device ? 'd' + f.device : 's' + f.source))
-    if (signature !== lastView || Date.now()-lastDraw >= 60000) {
+    if (system || signature !== lastView || Date.now()-lastDraw >= 60000) {
       const focus = document.activeElement
       const time = focus?.id === 'historyPlot' ? activeChart?.times[activeChart.index] : null
       updateLayout(item,data)
