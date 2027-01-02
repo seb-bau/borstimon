@@ -119,6 +119,36 @@ Die Verdichtung läuft im Hintergrund beim Start und danach im Minutentakt. Bei 
 
 Pausieren erhält die Historie innerhalb der Aufbewahrungsfristen. Beim Löschen eines Geräts oder Sensors werden auch dessen Archivwerte entfernt.
 
+## Verfügbarkeit, SLA und Berichte
+
+1. Öffne **Berichte**. Wähle alle Sensoren, eine genaue Gruppe, ein Gerät oder einen Sensor.
+2. Wähle den Zeitraum und das Verfügbarkeitsziel. Der Standard ist 99,9 %. Eigene Zeiträume umfassen bis zu 366 Kalendertage. Das Enddatum zählt mit, der heutige Tag bis zum Abrufzeitpunkt. Für die Tagesgrenzen gilt Europe/Berlin einschließlich Sommerzeit.
+3. Klicke auf **Auswerten**. Die Sensoren mit der geringsten Verfügbarkeit stehen zuerst. Klappe eine Zeile auf, um die längste und die letzte Ausfallzeit, die Anzahl der Ausfälle sowie das erlaubte Ausfallbudget zu sehen.
+4. **PDF exportieren** erstellt eine mehrseitige A4-Übersicht. **CSV exportieren** enthält die Detailwerte in Sekunden, Zeitstempel mit Zeitzone und die Sensorquelle. Die CSV nutzt UTF-8, Semikolon und Dezimalkomma. Beide Exporte umfassen die gesamte Auswahl. Auch Lesekonten dürfen Berichte abrufen und exportieren.
+
+### So berechnet BorstiMon das SLA
+
+Die Verfügbarkeit ist der Anteil der verfügbaren Zeit an der gemessenen Zeit außerhalb der Wartung. Bei einem Ziel von 99,9 % sind in 30 vollständig überwachten Tagen 43 Minuten und 12 Sekunden Ausfall erlaubt. BorstiMon vergleicht die ungerundeten Zeiten pro Sensor. Die Übersicht gewichtet nach Messdauer und summiert die Ausfallzeiten aller Sensoren. Parallele Ausfälle mehrerer Sensoren zählen dabei einzeln.
+
+- Als Ausfall gelten ein vom Sensor gemeldeter Fehler, 100 % Paketverlust, eine inaktive Schnittstelle oder ein inaktiver systemd-Dienst. Ein teilweise verlorener Ping und reine Schwellwertwarnungen zählen als verfügbar. Quittierungen und unterdrückte Benachrichtigungen ändern den Messwert nicht.
+- Ein Messwert gilt ab der Messung bis zur nächsten Messung oder maximal ein Abfrageintervall. Bis zu zwei Sekunden Verzögerung werden beim Anschluss der nächsten Messung toleriert. Aufeinanderfolgende Ausfallmessungen bilden einen Ausfall. Zeiträume werden an den Berichtsgrenzen abgeschnitten.
+- Wartung, Pausen, Zeiten außerhalb eines Sensorzeitplans und fehlende Messungen gehen nicht in das SLA ein. Die **Messabdeckung** zeigt, wie viel der Kalenderzeit abzüglich gemessener Wartung tatsächlich überwacht wurde. Ein kurzer beobachteter Zeitraum kann das Ziel erreichen und dennoch eine geringe Abdeckung haben. Ohne verwertbare Messung erscheint **Keine Daten**.
+- Die Erfassung beginnt beim ersten Messwert nach dem Update. Alte Graphen enthalten keine vollständige Statushistorie. Die Zeitabschnitte bleiben unabhängig von der Verdichtung der Graphen bis zu fünf Jahre auswertbar. Die Auswahl nutzt die aktuelle Gerätezuordnung. Beim Löschen eines Sensors werden auch dessen Berichtszeiten gelöscht.
+
+### Automatischer Versand
+
+Unter **Berichte → Automatischer Versand** können Administratoren einen gemeinsamen Versandplan einrichten. Er ist zunächst ausgeschaltet und verwendet den aktivierten SMTP-Zugang unter **Alarme → Benachrichtigungen → E-Mail**. Ohne eigene Empfänger gelten die Standardempfänger der Alarmmails.
+
+Wähle Bereich, SLA-Ziel und Versandstunde in Europe/Berlin. Wegen der Zeitumstellung steht 02 Uhr nicht zur Auswahl. Die E-Mail enthält eine Zusammenfassung sowie PDF und CSV als Anhänge.
+
+| Versand | Berichtszeitraum |
+| --- | --- |
+| Täglich | Vortag |
+| Montags | Vorwoche von Montag bis Sonntag |
+| Am Monatsersten | Vormonat |
+
+Nach dem Speichern gilt der nächste reguläre Termin. Nach einer längeren Unterbrechung wird nur die zuletzt fällige Ausgabe nachgeholt. Bei Versandfehlern versucht BorstiMon es zweimal im Abstand von jeweils 15 Minuten erneut. Der Dialog zeigt den letzten erfolgreichen Versand, den nächsten Termin und etwaige Fehler. Prüfe den Versandplan auch nach einer Wiederherstellung aus einer älteren Sicherung.
+
 ## Automatische Geräteerkennung
 
 Auf **Dashboard** und **Geräte** sehen Administratoren an **Geräte erkennen**, wie viele neue Adressen vorliegen. Solange eine dieser Ansichten sichtbar ist, aktualisiert BorstiMon die Zahl etwa einmal pro Minute. Beim Öffnen des Dialogs liest der Server die Quellen erneut ein.

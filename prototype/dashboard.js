@@ -1,4 +1,5 @@
 const glyphs = {
+  report:'M4 3v18h17M9 16v-5m5 5V5m5 11V8',
   grid:'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
   server:'M4 3h16q1 0 1 1v6H3V4q0-1 1-1zM3 14h18v6q0 1-1 1H4q-1 0-1-1zM7 6.5h1M7 17.5h1',
   pulse:'M2 12h5l3-9 4 18 3-9h5',
@@ -60,7 +61,7 @@ function linkTo(target,label,cls = '') {
   return a
 }
 
-const pages = {dashboard:'Dashboard', devices:'Geräte', sensors:'Sensoren', alarms:'Aktive Alarme', favorites:'Favoriten', system:'System'}
+const pages = {dashboard:'Dashboard', devices:'Geräte', sensors:'Sensoren', alarms:'Aktive Alarme', favorites:'Favoriten', reports:'Berichte', system:'System'}
 const labels = {ok:'In Ordnung',failed:'Fehler',warn:'Warnung',paused:'Pausiert',stale:'Veraltet',pending:'Ausstehend',blocked:'Abhängig',emptyDevice:'Ohne Sensor'}
 let page = 'dashboard'
 let pageNumber = 0
@@ -499,6 +500,7 @@ function drawDashboard(board,rows,deviceRows,alarms) {
 
 function drawOverview() {
   const board = get('board')
+  if (page === 'reports') return drawReports(board)
   board.replaceChildren()
   const rows = rowsOf(devices)
   const bySource = new Map(rows.map(row => [sourceId(row.item),row]))
