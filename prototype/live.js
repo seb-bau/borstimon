@@ -79,7 +79,7 @@ function render(device, data) {
     title.after(maintenance)
   }
   if (!item) {
-    get('detail').innerHTML = '<div class="empty"><h2>Noch keine Sensoren</h2>Wähle Ping, SNMP, SSH oder HTTPS aus.</div><div class="actions"><button id="removeDevice">Gerät löschen</button></div>'
+    get('detail').innerHTML = '<div class="empty"><h2>Noch keine Sensoren</h2>Wähle Ping, TCP, DNS, SNMP, SSH oder HTTPS aus.</div><div class="actions"><button id="removeDevice">Gerät löschen</button></div>'
     get('removeDevice').onclick = () => {
       if (confirm('Gerät löschen?')) action('/' + device.id, 'DELETE')
     }
@@ -245,7 +245,7 @@ function deviceDialog(device,clone = false) {
           !confirm('Adresse ändern? Eigene SNMP- und SSH-Zugänge sowie Hostschlüssel werden entfernt. Alle Sensoren außer Ping werden pausiert. Die Historie bleibt erhalten.')) return
       if (edit && body.group.trim() !== device.group && devices.filter(item => item.group === device.group).length === 1 &&
           !confirm('Das letzte Gerät verlässt die Gruppe. Ihre Zugänge, Alarmregeln und Wartungsfenster werden gelöscht. Fortfahren?')) return
-      action(path, edit ? 'PUT' : 'POST', body, ({ id, port, sshPort }) => {
+      action(path, edit ? 'PUT' : 'POST', body, ({ id, port, groupVersion, sshPort }) => {
         get('search').value = ''
         const parts = body.group.trim().split('/')
         for (let i=1;i<=parts.length;i++) collapsed.delete(parts.slice(0,i).join('/'))
@@ -253,7 +253,7 @@ function deviceDialog(device,clone = false) {
         readRoute()
         document.body.classList.remove('menu')
         activeSensor = null
-        const created = { ...body, id, address:body.address.trim(), group: body.group.trim(), port, groupPort: port, sshPort, sshGroupPort:sshPort, sensors: [] }
+        const created = { ...body, id, address:body.address.trim(), group: body.group.trim(), port, groupPort: port, groupVersion, snmpVersion:groupVersion, sshPort, sshGroupPort:sshPort, sensors: [] }
         if (!devices.some(item => item.id === id)) devices.push(created)
         if (template) runTemplate([created],template)
         else if (next === 'add') sensorPicker(created)

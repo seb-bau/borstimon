@@ -72,6 +72,10 @@ function webDialog(device,kind,item) {
   for (const [key,value] of Object.entries(config)) form.elements.namedItem(key).value = value
   if (certificate) form.elements.critical.value = config.critical || 0
   get('interval').value = item?.interval || 60
+  sensorPreview(form,path,payload,result => webStats(kind,result))
+}
+
+function sensorPreview(form,path,payload,stats) {
   const preview = get('webPreview')
   const test = get('testWeb')
   let revision = 0
@@ -91,11 +95,11 @@ function webDialog(device,kind,item) {
     try {
       const result = await request(path + '/test','POST',payload(new FormData(form)))
       if (!preview.isConnected || revision !== current) return
-      const status = result.problem ? 'failed' : result.webResult.warning ? 'warn' : 'ok'
+      const status = result.problem ? 'failed' : result.webResult?.warning ? 'warn' : 'ok'
       const title = result.problem || (status === 'warn' ? 'Zertifikat läuft bald ab' : 'Prüfung erfolgreich')
       preview.replaceChildren(textElement('strong',title))
       preview.className = status
-      for (const [label,value] of webStats(kind,result)) preview.append(textElement('div',label + ' · ' + value))
+      for (const [label,value] of stats(result)) preview.append(textElement('div',label + ' · ' + value))
     } catch (error) {
       if (!preview.isConnected || revision !== current) return
       preview.hidden = true

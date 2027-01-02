@@ -12,6 +12,7 @@ accounts.js
 snmp.js
 ssh.js
 https.js
+network.js
 alerts.js
 channels.js
 style.css

@@ -2,6 +2,7 @@ const alarmMetrics = {
   status:'Sensorstatus',cpu:'CPU (%)',ram:'Arbeitsspeicher (%)',disk:'Festplattenbelegung (%)',
   latency:'Ping · Antwortzeit (ms)',loss:'Ping · Paketverlust (%)',incoming:'Empfang (Mbit/s)',
   outgoing:'Versand (Mbit/s)',certificate:'Zertifikat (Resttage)',content:'HTTPS · Antwortzeit (ms)',
+  tcp:'TCP · Verbindungszeit (ms)',dns:'DNS · Antwortzeit (ms)',
   uptime:'Betriebszeit (s)',oid:'SNMP · OID-Rohwert'
 }
 const alertTabs = {active:'Aktive Alarme',events:'Protokoll',rules:'Alarmregeln',channels:'Kanäle',windows:'Wartung',schedules:'Zeitpläne',mail:'E-Mail'}
