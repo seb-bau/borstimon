@@ -241,7 +241,7 @@ func protect(db *sql.DB, next http.Handler) http.Handler {
 			trends(db, w, r)
 			return
 		}
-		if !user.Admin && !(r.Method == "GET" && (path == "/api/devices" || path == "/api/reports" || historyRoute.MatchString(path))) {
+		if !user.Admin && !(r.Method == "GET" && (path == "/api/devices" || path == "/api/maps" || path == "/api/reports" || historyRoute.MatchString(path))) {
 			http.Error(w, "Administratorrechte erforderlich.", 403)
 			return
 		}

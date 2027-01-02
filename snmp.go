@@ -36,7 +36,7 @@ type agent interface {
 
 func oidParts(oid string) []uint32 {
 	parts := strings.Split(oid, ".")
-	if len(parts) < 2 || len(parts) > 128 || parts[0] != "1" || parts[1] != "3" {
+	if len(parts) < 2 || len(parts) > 128 || parts[0] != "1" || (parts[1] != "3" && !strings.HasPrefix(oid, lldpRoot)) {
 		return nil
 	}
 	numbers := make([]uint32, len(parts))

@@ -74,6 +74,14 @@ func TestSNMPv3Agent(t *testing.T) {
 	listener.Close()
 	config := filepath.Join(dir, "snmpd.conf")
 	settings := fmt.Sprintf("agentaddress udp:127.0.0.1:%d\ncreateUser testReader SHA-256 \"example-auth-17\" AES \"example-priv-17\"\nrouser testReader priv\nrocommunity legacy 127.0.0.1\n", port)
+	settings += `override .1.0.8802.1.1.2.1.3.3.0 octet_str core
+override .1.0.8802.1.1.2.1.3.7.1.3.21 octet_str eth2
+override .1.0.8802.1.1.2.1.4.1.1.4.123.21.1 integer 4
+override .1.0.8802.1.1.2.1.4.1.1.5.123.21.1 octet_str 0x010203040506
+override .1.0.8802.1.1.2.1.4.1.1.7.123.21.1 octet_str eth1
+override .1.0.8802.1.1.2.1.4.1.1.9.123.21.1 octet_str gateway
+override .1.0.8802.1.1.2.1.4.2.1.3.123.21.1.1.4.192.0.2.1 integer 2
+`
 	if err = os.WriteFile(config, []byte(settings), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -91,7 +99,17 @@ func TestSNMPv3Agent(t *testing.T) {
 	if !strings.Contains(strings.ReplaceAll(d.call("GET", "", "", 200), " ", ""), `"snmpVersion":"2c"`) {
 		t.Fatal("Vorrang des Gerätezugangs")
 	}
+	checkNeighbors := func() {
+		result := d.call("POST", "/1/lldp", "{}", 200)
+		for _, expected := range []string{`"name":"core"`, `"local":"eth2"`, `"remote":"eth1"`, `"name":"gateway"`, "192.0.2.1", "4:010203040506"} {
+			if !strings.Contains(result, expected) {
+				t.Fatal(result)
+			}
+		}
+	}
+	checkNeighbors()
 	d.call("DELETE", "/1/snmp", "", 204)
+	checkNeighbors()
 	d.exec(schema)
 	view := d.call("GET", "", "", 200)
 	if strings.Contains(view, "testReader") || strings.Contains(view, "example-") || !strings.Contains(strings.ReplaceAll(view, " ", ""), `"snmpVersion":"3"`) {

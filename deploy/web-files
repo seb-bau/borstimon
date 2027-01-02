@@ -8,6 +8,8 @@ reports.js
 reports.css
 discovery.js
 batch.js
+maps.js
+maps.css
 monitor.css
 accounts.js
 snmp.js

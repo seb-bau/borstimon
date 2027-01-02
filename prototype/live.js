@@ -139,9 +139,10 @@ async function refresh() {
   const current = ++generation
   loading = true
   try {
-    const [items,dashboard,system] = await Promise.all([
+    const [items,dashboard,system,networks] = await Promise.all([
       request(''),request('/dashboard','GET',undefined,'/api'),
-      page === 'system' && account.admin ? request('/system','GET',undefined,'/api') : null
+      page === 'system' && account.admin ? request('/system','GET',undefined,'/api') : null,
+      page === 'maps' ? templateAPI('/maps') : null
     ])
     if (current !== generation) return
     const item = items.find(row => row.id === selected)
@@ -156,7 +157,9 @@ async function refresh() {
     }
     const data = sensor ? await loadHistory(item,sensor) : null
     if (current !== generation) return
-    const signature = JSON.stringify([items,dashboard,data?.now,location.hash,activeSensor,hours,metric,trafficView])
+    if (networks && (mapPointer || mapSaving)) return
+    if (networks) networkMaps = networks
+    const signature = JSON.stringify([items,dashboard,networks,data?.now,location.hash,activeSensor,hours,metric,trafficView])
     systemData = system
     devices = items
     overview = dashboard
