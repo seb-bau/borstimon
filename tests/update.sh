@@ -15,6 +15,11 @@ query() {
     sudo -u borstimon psql -X -v ON_ERROR_STOP=1 -At -d borstimon -c "$1"
 }
 
+sentinel=$(mktemp -d)
+sudo env work="$sentinel" build_dir="$sentinel" "$ctl" status
+test -d "$sentinel"
+rmdir "$sentinel"
+
 sudo systemd-analyze verify /etc/systemd/system/borstimon-update.service /etc/systemd/system/borstimon-update.timer
 if systemctl is-enabled --quiet borstimon-update.timer; then exit 1; fi
 sudo "$ctl" auto on
@@ -52,6 +57,14 @@ test "$(query "SELECT count(*) FROM devices WHERE name='Nach Update'")" = 1
 test "$(sudo cat "$state/previous")" = "$saved"
 curl -fsS "$api/health"
 sudo "$ctl" scheduled
+
+dump=/var/backups/borstimon-updates/$saved/database.dump
+sudo cp "$dump" "$dump.original"
+sudo truncate -s 0 "$dump"
+if sudo "$ctl" rollback --confirm; then exit 1; fi
+sudo mv "$dump.original" "$dump"
+test "$(sudo cat "$state/current")" = "$second"
+curl -fsS "$api/health"
 
 sudo "$ctl" rollback --confirm
 test "$(query "SELECT count(*) FROM devices WHERE name='Nach Update'")" = 0
