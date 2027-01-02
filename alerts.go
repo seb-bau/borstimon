@@ -206,7 +206,9 @@ const takeAlerts = `WITH deps AS MATERIALIZED (SELECT * FROM dependency_status),
  DELETE FROM alert_inputs i USING picked WHERE picked.id=i.id RETURNING i.*
 )
 SELECT coalesce(b.sensor_id,-b.ping_id),d.id,d.group_name,d.name,coalesce(s.kind,'ping'),coalesce(s.label,'Ping'),
- b.measured,b.value,b.secondary,coalesce(b.status,0),b.problem,b.warning,coalesce(s.paused,p.paused),
+ b.measured,b.value,b.secondary,coalesce(b.status,0),b.problem,b.warning,coalesce(s.paused,p.paused)
+ OR NOT schedule_active(coalesce(s.schedule_id,p.schedule_id),now())
+ OR NOT schedule_active(coalesce(s.schedule_id,p.schedule_id),b.measured),
  d.id IN (SELECT device_id FROM deps WHERE blocker IS NOT NULL) OR
  EXISTS(SELECT 1 FROM alert_windows w WHERE w.scope IN ('*','g:'||d.group_name,'d:'||d.id)
  AND ((b.measured>=w.starts AND b.measured<w.ends) OR (now()>=w.starts AND now()<w.ends))),
@@ -243,15 +245,19 @@ func (p alertPoint) apply(ctx context.Context, tx *sql.Tx, rules ruleSet, states
 		if next == prev {
 			continue
 		}
+		var incident int64
 		if next == (alertState{}) {
-			if _, err := tx.ExecContext(ctx, "DELETE FROM alert_states WHERE source=$1 AND rule_id=$2", p.source, rule.ID); err != nil {
+			if err := tx.QueryRowContext(ctx, "DELETE FROM alert_states WHERE source=$1 AND rule_id=$2 RETURNING incident_id", p.source, rule.ID).Scan(&incident); err != nil {
 				return err
 			}
 		} else {
-			_, err := tx.ExecContext(ctx, `INSERT INTO alert_states(ping_id,sensor_id,rule_id,level,streak,reason,since)
+			err := tx.QueryRowContext(ctx, `INSERT INTO alert_states(ping_id,sensor_id,rule_id,level,streak,reason,since)
     VALUES(CASE WHEN $1::bigint<0 THEN -$1 END,CASE WHEN $1>0 THEN $1 END,$2,$3,$4,$5,$6)
     ON CONFLICT(source,rule_id) DO UPDATE SET level=excluded.level,streak=excluded.streak,reason=excluded.reason,
-    since=CASE WHEN alert_states.level=0 THEN excluded.since ELSE alert_states.since END`, p.source, rule.ID, next.Level, next.Streak, next.Reason, p.measured)
+    acknowledged_at=CASE WHEN excluded.level<=alert_states.level THEN alert_states.acknowledged_at END,
+    acknowledged_by=CASE WHEN excluded.level<=alert_states.level THEN alert_states.acknowledged_by END,
+    since=CASE WHEN alert_states.level=0 THEN excluded.since ELSE alert_states.since END
+    RETURNING incident_id`, p.source, rule.ID, next.Level, next.Streak, next.Reason, p.measured).Scan(&incident)
 			if err != nil {
 				return err
 			}
@@ -268,8 +274,14 @@ func (p alertPoint) apply(ctx context.Context, tx *sql.Tx, rules ruleSet, states
 		if mail.Enabled && (level > 0 || rule.Recovery) {
 			delivery = "pending"
 		}
-		_, err := tx.ExecContext(ctx, `INSERT INTO alert_events(happened,device_id,source,rule_id,title,reason,level,recipients,delivery)
-   VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)`, p.measured, p.device, p.source, rule.ID, p.title(metric), reason, level, recipients, delivery)
+		if prev.Level > 0 && next.Level > prev.Level {
+			if _, err := tx.ExecContext(ctx, `INSERT INTO incident_notes(incident_id,author,action) VALUES($1,'','escalate')`, incident); err != nil {
+				return err
+			}
+		}
+		_, err := tx.ExecContext(ctx, `INSERT INTO alert_events(happened,device_id,source,rule_id,title,reason,level,recipients,delivery,incident_id)
+   VALUES($1,$2,$3,$4,$5,$6,$7,$8,CASE WHEN $7>0 AND $9='pending' AND EXISTS(
+    SELECT 1 FROM alert_states WHERE incident_id=$10 AND acknowledged_at IS NOT NULL) THEN 'cancelled' ELSE $9 END,$10)`, p.measured, p.device, p.source, rule.ID, p.title(metric), reason, level, recipients, delivery, incident)
 		if err != nil {
 			return err
 		}
@@ -342,6 +354,8 @@ func (s sensorEngine) runAlerts(ctx context.Context, health *activity) {
 		}
 		if time.Now().After(cleanup) {
 			_, err := s.db.ExecContext(ctx, `DELETE FROM alert_events WHERE happened<now()-interval '30 days';
+    DELETE FROM incident_notes n WHERE NOT EXISTS(SELECT 1 FROM alert_states WHERE incident_id=n.incident_id)
+      AND NOT EXISTS(SELECT 1 FROM alert_events WHERE incident_id=n.incident_id);
     DELETE FROM alert_windows WHERE ends<now()-interval '30 days'`)
 			if err != nil {
 				log.Printf("Alarmprotokoll: %v", err)

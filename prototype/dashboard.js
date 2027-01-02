@@ -205,7 +205,7 @@ function star(device,item) {
 
 function rowsOf(items) {
   return items.flatMap(device => sensorList(device).map(item => ({device,item,
-    status:device.blocker && !item.paused ? 'blocked' : state(item)})))
+    status:device.blocker && !item.paused && !item.scheduledOff ? 'blocked' : state(item)})))
 }
 
 function countsOf(rows) {
@@ -391,8 +391,12 @@ function alarmRow({alarm,device,item}) {
   time.dateTime = alarm.since
   const name = device.name + ' · ' + sensorTitle(item)
   row.title = name + ' · ' + alarm.reason + ' · ' + time.title
-  row.append(status,titled(name + (device.maintenance ? ' · Wartung' : ''),alarm.reason || alarmMetrics[alarm.metric]),time,icon('next'))
-  return row
+  const detail = (alarm.acknowledged ? 'Quittiert · ' : '') + (alarm.reason || alarmMetrics[alarm.metric])
+  row.append(status,titled(name + (device.maintenance ? ' · Wartung' : ''),detail),time,icon('next'))
+  if (!account.admin) return row
+  const wrapper = node('div','incidentRow')
+  wrapper.append(row,alertButton(alarm.acknowledged ? 'Verlauf' : 'Bearbeiten',() => openIncident(alarm.incident)))
+  return wrapper
 }
 
 function totals(rows) {
@@ -472,7 +476,7 @@ function drawDashboard(board,rows,deviceRows,alarms) {
   split.append(panel,deviceHealth(deviceRows))
   board.append(split)
   const preferred = rows.filter(row => favorites.has('s' + sourceId(row.item)))
-  const remaining = rows.filter(row => !favorites.has('s' + sourceId(row.item)) && !row.item.paused && row.item.at &&
+  const remaining = rows.filter(row => !favorites.has('s' + sourceId(row.item)) && !row.item.paused && !row.item.scheduledOff && row.item.at &&
     (row.item.kind ? row.item.incoming : row.item.avg) != null)
   const chosen = preferred.slice(0,3)
   for (const row of remaining) {
@@ -500,7 +504,7 @@ function drawOverview() {
   const bySource = new Map(rows.map(row => [sourceId(row.item),row]))
   const alarms = overview.active.flatMap(alarm => {
     const row = bySource.get(alarm.source)
-    return row && !row.device.blocker && !row.item.paused ? [{...row,alarm}] : []
+    return row && !row.device.blocker && !row.item.paused && !row.item.scheduledOff ? [{...row,alarm}] : []
   })
   const deviceRows = devices.map(device => ({device,status:device.blocker ? 'blocked' : deviceState(device)}))
   get('filters').hidden = page === 'dashboard' || page === 'system'

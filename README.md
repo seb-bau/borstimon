@@ -78,7 +78,7 @@ Bei einem Abbruch etwa durch Stromausfall zuerst `sudo borstimonctl status` und 
 
 Nach der Anmeldung öffnet sich das **Dashboard**. Die Kacheln zählen Sensoren. Ein Klick zeigt die zugehörige Liste. Das Ringdiagramm rechts zählt Geräte nach ihrem jeweils wichtigsten Status. Bei einem Ausfall des übergeordneten Sensors erscheinen betroffene Geräte als abhängig. Pausierte Sensoren bleiben als pausiert erkennbar. Ausstehende und veraltete Messwerte werden getrennt angezeigt.
 
-- **Aktive Alarme** zeigt bis zu vier laufende Alarme mit den kritischen zuerst. Über **Alle anzeigen** erreichst du die vollständige Liste. Eine Zeile öffnet direkt den Sensor. Ein Sensorfehler kann schon sichtbar sein, bevor die eingestellte Zahl aufeinanderfolgender Messungen einen Alarm auslöst.
+- **Aktive Alarme** zeigt bis zu vier laufende Alarme mit den noch nicht quittierten zuerst. Innerhalb beider Gruppen stehen kritische Alarme vor Warnungen. Über **Alle anzeigen** erreichst du die vollständige Liste. Eine Zeile öffnet direkt den Sensor. Ein Sensorfehler kann schon sichtbar sein, bevor die eingestellte Zahl aufeinanderfolgender Messungen einen Alarm auslöst.
 - **Live-Verläufe** zeigt bis zu drei Sensoren der letzten Stunde. Markierte Sensoren haben Vorrang. Freie Plätze werden mit anderen Sensoren mit Messwert aufgefüllt. Für Traffic gibt es zwei Kurven. Lücken im Verlauf bleiben sichtbar.
 - **Geräte**, **Sensoren** und **Favoriten** lassen sich durchsuchen und nach Status filtern. Der Stern speichert ein Gerät oder einen Sensor für dein Konto. Auch Lesekonten können eigene Favoriten verwalten und aktive Alarme ansehen. Für Alarmregeln, Protokoll, E-Mail und Wartungsfenster sind Administratorrechte erforderlich.
 - **Gerätebaum** zeigt Untergruppen, wenn Gruppennamen Schrägstriche enthalten, etwa `Büro/Server/Linux`. Das dient der Navigation. Für Zugänge, Alarmregeln und Wartungsfenster zählt weiterhin der vollständige Gruppenname. Eine Regel für `Büro` wird also nicht automatisch auf `Büro/Server` angewendet. Über **…** an einer Gruppe mit eigenen Geräten verwaltest du diese Einstellungen.
@@ -174,7 +174,27 @@ Eine neue Adresse entfernt die eigenen SNMP- und SSH-Zugänge sowie die bestäti
 
 ## Alarme und Benachrichtigungen
 
-Öffne im Seitenmenü **Alarme → Benachrichtigungen**. **Aktive Alarme** zeigt die aktuelle Stufe, die Ursache und die Herkunft der Regel. **Anzeigen** öffnet den Sensor. Das **Protokoll** zeigt die letzten 100 Zustandswechsel einschließlich Versandstatus. BorstiMon bewahrt die Ereignisse 30 Tage auf.
+Öffne im Seitenmenü **Alarme → Benachrichtigungen**. **Aktive Alarme** zeigt die aktuelle Stufe, die Ursache und die Herkunft der Regel. **Sensor** öffnet die Messwerte. Das **Protokoll** zeigt die letzten 100 Zustandswechsel einschließlich Versandstatus. BorstiMon bewahrt die Ereignisse 30 Tage auf.
+
+### Alarme quittieren und kommentieren
+
+Öffne im Dashboard oder unter **Alarme** die Aktion **Bearbeiten**. Als Administrator kannst du eine Störung quittieren, Kommentare mit bis zu 1.000 Zeichen hinterlassen und einen Administrator als Bearbeiter zuweisen. Schicke jeden Eintrag über die passende Schaltfläche ab. Ein Kommentar kann auch direkt mit der Quittierung oder Zuweisung gespeichert werden. Im Verlauf stehen Zeitpunkt und Benutzername. Lesekonten sehen den Quittierungsstatus, aber keine Kommentare oder Bearbeiter.
+
+Eine Quittierung lässt den Alarm und die Messwerte sichtbar. Sie verwirft ausstehende Alarmmails für diese Störung. Eine laufende SMTP-Übertragung kann bereits zugestellt werden. Bei einer Eskalation von Warnung auf kritisch hebt BorstiMon die Quittierung auf und benachrichtigt wieder gemäß Alarmregel. Der Bearbeiter bleibt zugewiesen. Über **Verlauf → Quittierung aufheben** kannst du den Alarm selbst wieder öffnen. Verworfene Nachrichten werden dabei nicht erneut versandt.
+
+Eine Entwarnung beendet die Störung und wird wie konfiguriert verschickt. Beim nächsten Ausfall beginnt ein neuer Verlauf. Über **Benachrichtigungen → Protokoll → Verlauf** kannst du Einträge nachlesen, solange der zugehörige Zustandswechsel im Protokoll verfügbar ist. Die automatische Bereinigung entfernt Einträge, sobald es weder einen aktiven Alarm noch ein zugehöriges Ereignis gibt.
+
+### Zeitpläne für Sensoren
+
+1. Öffne den Sensor und wähle **Zeitplan → Neuer Zeitplan**.
+2. Vergib einen Namen, etwa **Büro**, und wähle die Wochentage, Uhrzeiten und Zeitzone. Speichere den Plan.
+3. Bestätige die Auswahl mit **Speichern**. Am nächsten Sensor kannst du denselben Plan direkt auswählen.
+
+Der Beginn zählt mit, das Ende ist ausgeschlossen. Montag 22 Uhr bis 6 Uhr schließt den Dienstagmorgen ein. Gleiche Zeiten stehen für den ganzen ausgewählten Kalendertag. **Europe/Berlin** berücksichtigt die Zeitumstellung. **UTC** arbeitet ganzjährig ohne Umstellung.
+
+Außerhalb des Plans pausieren Messungen, Alarmauswertung und E-Mail-Versand für den Sensor. Im Graphen entstehen Lücken. Aktive Alarme bleiben gespeichert und sind während der Pause ausgeblendet. Der Sensor blockiert in dieser Zeit keine abhängigen Geräte. Eine manuelle Pause bleibt auch beim nächsten Zeitfenster bestehen.
+
+Unter **Alarme → Benachrichtigungen → Zeitpläne** siehst du die Anzahl der zugeordneten Sensoren. Änderungen gelten für alle Sensoren eines Plans. Zum Entfernen der Zuordnung wähle am Sensor **Zeitplan ändern → Rund um die Uhr**. Unbenutzte Pläne lassen sich zentral löschen. Neue Sensoren starten ohne zeitliche Einschränkung. Beim Klonen eines Geräts bleiben die Zuordnungen erhalten.
 
 ### Abhängigkeiten
 

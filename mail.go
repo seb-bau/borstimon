@@ -221,6 +221,7 @@ func (s sensorEngine) sendNext(ctx context.Context) (bool, error) {
   LEFT JOIN ping_sensors p ON p.id=-e.source
   LEFT JOIN snmp_sensors s ON s.id=e.source
   WHERE e.delivery='pending' AND e.next_try<=now() AND NOT coalesce(s.paused,p.paused,true)
+  AND schedule_active(coalesce(s.schedule_id,p.schedule_id),now())
   AND d.id NOT IN (SELECT device_id FROM dependency_status WHERE blocker IS NOT NULL)
   AND NOT EXISTS (SELECT 1 FROM alert_windows w WHERE w.scope IN ('*','g:'||d.group_name,'d:'||d.id)
    AND now()>=w.starts AND now()<w.ends)

@@ -332,6 +332,7 @@ const snmpInventory = `
  'alarm',(SELECT max(level) FROM alert_states WHERE source=t.id),
  'webConfig',t.web_config,'webResult',t.web_result,
  'id',t.id,'kind',t.kind,'label',t.label,'target',t.target,'speed',t.speed,
+ 'schedule',t.schedule_id,'scheduledOff',NOT schedule_active(t.schedule_id,now()),
  'interval',t.interval_s,'paused',t.paused,'busy',t.busy_until>now(),
  'capacity',m.capacity_bytes,'used',m.used_bytes,'processors',m.processors,
  'at',m.measured_at,'incoming',m.incoming,'outgoing',m.outgoing,'problem',m.problem,'status',m.status,
@@ -363,7 +364,7 @@ func (s sensorEngine) update(w http.ResponseWriter, r *http.Request) {
 	var res sql.Result
 	if body.Now {
 		res, err = s.db.ExecContext(r.Context(), `UPDATE snmp_sensors SET next_run=now()
-    WHERE device_id=$1 AND id=$2 AND NOT paused AND busy_until<=now()`, r.PathValue("id"), id)
+    WHERE device_id=$1 AND id=$2 AND NOT paused AND schedule_active(schedule_id,now()) AND busy_until<=now()`, r.PathValue("id"), id)
 	} else {
 		res, err = s.db.ExecContext(r.Context(), `UPDATE snmp_sensors SET interval_s=$3,paused=$4,
   baseline=NULL,generation=generation+1,next_run=now(),busy_until='-infinity'

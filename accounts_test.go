@@ -81,10 +81,13 @@ func TestAccounts(t *testing.T) {
 	viewer := call(nil, "POST", "session", login, 200).Result().Cookies()[0]
 	call(viewer, "GET", "devices", "", 200)
 	call(viewer, "GET", "devices/1/history?hours=1", "", 200)
-	for _, path := range []string{"devices/1/snmp/browse", "devices/1/ssh/resources", "users", "alerts"} {
+	for _, path := range []string{"devices/1/snmp/browse", "devices/1/ssh/resources", "users", "alerts", "alerts/incidents/1", "alerts/schedules"} {
 		call(viewer, "GET", path, "", 403)
 	}
 	call(viewer, "POST", "devices", "{}", 403)
+	call(viewer, "POST", "alerts/incidents/1", "{}", 403)
+	call(viewer, "PUT", "alerts/assignment", "{}", 403)
+	call(viewer, "PUT", "alerts/schedules", "{}", 403)
 	call(viewer, "PUT", "users", `{"username":"view","admin":true}`, 403)
 	call(admin, "PUT", "users", `{"username":"view","admin":true}`, 204)
 	call(viewer, "GET", "devices", "", 401)

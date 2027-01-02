@@ -59,9 +59,9 @@ func (s sensorEngine) saveDevice(w http.ResponseWriter, r *http.Request) {
 		err = tx.QueryRowContext(ctx, "INSERT INTO devices(name,address,group_name) VALUES($1,$2,$3) RETURNING id", input.Name, input.Address, input.Group).Scan(&id)
 		if err == nil && origin > 0 {
 			_, err = tx.ExecContext(ctx, `WITH copied AS (
-   INSERT INTO ping_sensors(device_id,interval_s,paused) SELECT $1,interval_s,true FROM ping_sensors WHERE device_id=$2)
-   INSERT INTO snmp_sensors(device_id,kind,target,label,speed,interval_s,paused,web_config)
-   SELECT $1,kind,target,label,speed,interval_s,true,web_config FROM snmp_sensors WHERE device_id=$2`, id, origin)
+   INSERT INTO ping_sensors(device_id,interval_s,paused,schedule_id) SELECT $1,interval_s,true,schedule_id FROM ping_sensors WHERE device_id=$2)
+   INSERT INTO snmp_sensors(device_id,kind,target,label,speed,interval_s,paused,web_config,schedule_id)
+   SELECT $1,kind,target,label,speed,interval_s,true,web_config,schedule_id FROM snmp_sensors WHERE device_id=$2`, id, origin)
 		}
 	} else {
 		_, err = tx.ExecContext(ctx, "UPDATE devices SET name=$2,address=$3,group_name=$4 WHERE id=$1", id, input.Name, input.Address, input.Group)

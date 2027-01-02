@@ -432,3 +432,23 @@ form > small:not(:empty) { margin:-9px 0 16px }
 }
 #discoveryCount { background:var(--soft); color:var(--accent); padding:2px 6px; border-radius:12px; font-size:11px }
 #templateSummary:not(:empty) { margin-bottom:16px }
+
+.incidentRow { display:flex; align-items:center; min-width:0 }
+.incidentRow + .incidentRow { border-top:1px solid var(--line) }
+.incidentRow .alarmLine { flex:1 }
+.incidentRow > button { margin-right:14px; padding:7px 10px; font-size:12px }
+.wall .incidentRow { flex:1 }
+.wall .incidentRow > button { display:none }
+#incident > p,#incident h3,#incident .tools + label { margin-top:16px }
+#incident .alarmRow p { margin:8px 0 0; white-space:pre-wrap; color:var(--text); font-weight:400 }
+#incident textarea { font-family:inherit }
+#incident[aria-busy] { opacity:.65; pointer-events:none }
+#weekdays { display:grid; grid-template-columns:repeat(7,1fr); margin:0 0 16px; gap:4px }
+#weekdays .check { flex-direction:column; gap:6px; border:1px solid var(--line); border-radius:8px; padding:9px 0 }
+#weekdays .check:has(:checked) { background:var(--soft); color:var(--accent) }
+#weekdays input { flex:none }
+#weekdays + .tools label { flex:1 }
+@media (max-width:620px) {
+  .incidentRow { flex-wrap:wrap }
+  .incidentRow > button { margin-right:9px; padding:6px }
+}

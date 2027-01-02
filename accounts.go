@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -248,7 +249,7 @@ func protect(db *sql.DB, next http.Handler) http.Handler {
 			manageUsers(db, user, w, r)
 			return
 		}
-		next.ServeHTTP(w, r)
+		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), actorKey{}, user.Username)))
 	})
 }
 

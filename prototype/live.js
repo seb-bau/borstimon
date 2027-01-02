@@ -14,7 +14,7 @@ let loading = false
 
 function state(item) {
   if (!item.interval) return 'emptyDevice'
-  if (item.paused) return 'paused'
+  if (item.paused || item.scheduledOff) return 'paused'
   if (!item.at) return 'pending'
   if (item.stale) return 'stale'
   if (item.alarm === 2 || item.loss === 100 || item.problem || item.status === 2 || (item.kind === 'ssh_service' && item.status !== 1)) return 'failed'
@@ -67,7 +67,7 @@ function render(device, data) {
     const blocker = devices.find(item => item.id === device.blocker)
     if (parent) {
       const note = textElement('small',blocker ? 'Folgealarme unterdrückt · Ausfall von ' + blocker.name :
-        'Abhängig von ' + parent.name + ' · ' + (sensor.kind ? sensorTitle(sensor) : 'Ping') + (sensor.paused ? ' (pausiert)' : ''))
+        'Abhängig von ' + parent.name + ' · ' + (sensor.kind ? sensorTitle(sensor) : 'Ping') + (sensor.paused || sensor.scheduledOff ? ' (pausiert)' : ''))
       note.className = 'dependencyNote'
       title.parentElement.append(note)
     }
@@ -103,7 +103,7 @@ function render(device, data) {
       <button data-metric="loss" aria-pressed="${metric === 'loss'}">Paketverlust</button></div>
     ${graph(data,item.interval)}
     <div class="actions"><small>Letzte Messung · ${last}</small>
-    <button id="edit">Bearbeiten</button><button id="now" ${item.paused || item.busy ? 'disabled' : ''}>${item.busy ? 'Misst …' : 'Jetzt prüfen'}</button>
+    <button id="edit">Bearbeiten</button><button id="now" ${item.paused || item.scheduledOff || item.busy ? 'disabled' : ''}>${item.busy ? 'Misst …' : 'Jetzt prüfen'}</button>
     <button id="pause">${item.paused ? 'Fortsetzen' : 'Pausieren'}</button>
     <button id="remove">Sensor löschen</button></div>`
   get('problem').textContent = item.problem || ''
@@ -125,6 +125,7 @@ function render(device, data) {
     get('now').disabled = true
     action('/' + item.id + '/check', 'POST')
   }
+  scheduleButton(item)
   get('pause').onclick = () => action('/' + item.id + '/ping', 'PUT', {interval:item.interval, paused:!item.paused})
   get('remove').onclick = () => {
     if (confirm('Ping-Sensor und alle zugehörigen Messwerte unwiderruflich löschen?')) action('/' + item.id + '/ping', 'DELETE')
@@ -273,7 +274,7 @@ function deviceDialog(device,clone = false) {
     if (edit && parent.id === device.id) continue
     for (const sensor of sensorList(parent)) {
       const title = sensor.kind ? sensorTitle(sensor) : 'Ping'
-      const label = parent.group + ' / ' + parent.name + ' · ' + title + (sensor.paused ? ' (pausiert)' : '')
+      const label = parent.group + ' / ' + parent.name + ' · ' + title + (sensor.paused || sensor.scheduledOff ? ' (pausiert)' : '')
       get('dependency').append(new Option(label,sourceId(sensor)))
     }
   }

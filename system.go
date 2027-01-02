@@ -27,8 +27,8 @@ INSERT INTO backup_plan DEFAULT VALUES ON CONFLICT DO NOTHING;`
 
 const diagnosticsQuery = `
 WITH sensors AS (
- SELECT paused,next_run,busy_until FROM ping_sensors
- UNION ALL SELECT paused,next_run,busy_until FROM snmp_sensors
+ SELECT paused OR NOT schedule_active(schedule_id,now()) AS paused,next_run,busy_until FROM ping_sensors
+ UNION ALL SELECT paused OR NOT schedule_active(schedule_id,now()) AS paused,next_run,busy_until FROM snmp_sensors
 ), waiting AS (
  SELECT next_run FROM sensors WHERE NOT paused AND next_run<=now() AND busy_until<=now()
 )

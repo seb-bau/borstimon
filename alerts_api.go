@@ -14,6 +14,12 @@ import (
 
 func (s sensorEngine) alertRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/alerts", s.alertOverview)
+	mux.HandleFunc("GET /api/alerts/incidents/{incident}", s.incident)
+	mux.HandleFunc("POST /api/alerts/incidents/{incident}", s.incident)
+	mux.HandleFunc("GET /api/alerts/schedules", s.schedules)
+	mux.HandleFunc("PUT /api/alerts/schedules", s.schedules)
+	mux.HandleFunc("DELETE /api/alerts/schedules", s.schedules)
+	mux.HandleFunc("PUT /api/alerts/assignment", s.assignSchedule)
 	mux.HandleFunc("PUT /api/alerts/rules", s.changeRule)
 	mux.HandleFunc("DELETE /api/alerts/rules", s.changeRule)
 	mux.HandleFunc("POST /api/alerts/windows", s.addWindow)
@@ -29,9 +35,9 @@ func (s sensorEngine) alertOverview(w http.ResponseWriter, r *http.Request) {
  'windows',coalesce((SELECT json_agg(w ORDER BY starts) FROM alert_windows w WHERE ends>now()),'[]'),
  'active',coalesce((SELECT json_agg(json_build_object('level',a.level,'since',a.since,'device',d.id,
  'name',d.name,'group',d.group_name,'sensor',coalesce(s.label,'Ping'),'source',a.source,
- 'metric',r.metric,'scope',r.scope,'reason',a.reason) ORDER BY a.level DESC,a.since DESC)`+activeAlarms+`),'[]'),
+ 'incident',a.incident_id,'ackBy',a.acknowledged_by,'assignee',a.assignee,'metric',r.metric,'scope',r.scope,'reason',a.reason) ORDER BY a.acknowledged_at IS NULL DESC,a.level DESC,a.since DESC)`+activeAlarms+`),'[]'),
  'events',coalesce((SELECT json_agg(e ORDER BY e.id DESC) FROM
- (SELECT id,happened,title,level,reason,delivery,error,attempts,next_try FROM alert_events ORDER BY id DESC LIMIT 100)e),'[]'))`))
+ (SELECT id,incident_id AS incident,happened,title,level,reason,delivery,error,attempts,next_try FROM alert_events ORDER BY id DESC LIMIT 100)e),'[]'))`))
 }
 
 func (s sensorEngine) validScope(ctx context.Context, scope string) bool {
