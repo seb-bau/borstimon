@@ -391,7 +391,7 @@ function renderSensor(device, item, data) {
     ${graph(data,item.interval,item.kind,unit,view,item.speed)}
     <div class="actions"><small>Letzte Messung · ${last}</small>
     <button id="edit">Bearbeiten</button>
-    <button id="now" ${item.paused || item.busy ? 'disabled' : ''}>${item.busy ? 'Misst …' : 'Jetzt prüfen'}</button>
+    <button id="now" ${item.paused || item.scheduledOff || item.busy ? 'disabled' : ''}>${item.busy ? 'Misst …' : 'Jetzt prüfen'}</button>
     <button id="pause">${item.paused ? 'Fortsetzen' : 'Pausieren'}</button>
     <button id="remove">Sensor löschen</button></div>`
   if (webNames[item.kind]) renderWebStats(item)
@@ -413,6 +413,7 @@ function renderSensor(device, item, data) {
     get('interval').value = item.interval
   }
   get('now').onclick = () => action(path,'PUT',{now:true})
+  scheduleButton(item)
   get('pause').onclick = () => action(path,'PUT',{interval:item.interval,paused:!item.paused})
   get('remove').onclick = () => {
     if (confirm('Sensor und alle zugehörigen Messwerte unwiderruflich löschen?')) action(path,'DELETE',undefined,() => {activeSensor = null})
