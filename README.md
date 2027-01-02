@@ -201,7 +201,31 @@ Am Gerät unter **… → Gerät bearbeiten** änderst du den Namen, die Adresse
 
 Eine neue Adresse entfernt die eigenen SNMP- und SSH-Zugänge sowie die bestätigten Hostschlüssel. Alle Sensoren außer Ping pausieren bis zur manuellen Freigabe. Die Historie bleibt erhalten. Bei einem Wechsel von Adresse oder Gruppe beginnt die Alarmbewertung neu. Prüfe vor dem Fortsetzen die geerbten Zugänge, SSH-Hostschlüssel, Schnittstellen und Laufwerke.
 
-**… → Klonen** übernimmt alle Sensoren mit ihren Intervallen und Einstellungen. Die Sensoren starten pausiert und ohne Messwerte. Eigene Zugänge, Hostschlüssel, Geräteregeln und Wartungsfenster werden nicht kopiert. Für Klone und Adressänderungen gilt, dass HTTPS-Sensoren mit der bisherigen Geräteadresse als Host der neuen Adresse folgen. Abweichende virtuelle Hostnamen bleiben erhalten.
+Unter **… → Klonen** wählst du die Sensoren für das neue Gerät aus. Anfangs sind alle Sensoren und **Zeitpläne übernehmen** aktiviert. Du kannst einzelne Sensoren abwählen oder mit leerer Auswahl ein Gerät ohne Sensoren anlegen. Intervalle und Messziele werden übernommen. Die Sensoren starten pausiert und ohne Messwerte. Eigene Zugänge, Hostschlüssel, Geräteregeln und Wartungsfenster werden nicht kopiert. Für Klone und Adressänderungen gilt, dass HTTPS-Sensoren mit der bisherigen Geräteadresse als Host der neuen Adresse folgen. Abweichende virtuelle Hostnamen bleiben erhalten.
+
+### Mehrere Geräte und Sensoren bearbeiten
+
+Als Administrator kannst du in **Geräte** und **Sensoren** einzelne Zeilen markieren. **Alle Treffer** bezieht sich auf alle Seiten der gefilterten Liste. Beim Blättern oder Filtern bleibt die Auswahl erhalten. Auch ausgeblendete Einträge zählen mit. Klappe vor dem Speichern die Auswahl im Dialog auf, um die betroffenen Einträge zu prüfen. **Auswahl aufheben** oder ein Wechsel der Ansicht leert die Auswahl.
+
+- Unter **Geräte → Gruppe ändern** verschiebst du bis zu 1.000 Geräte in eine bestehende oder neue Gruppe. Wird eine Gruppe leer, musst du das Entfernen ihrer Zugänge, Alarmregeln und Wartungsfenster bestätigen. Weicht die Gruppenzuordnung oder die Adresse inzwischen ab, bricht der gesamte Vorgang ab.
+- **Sensoren bearbeiten** wirkt in der Geräteliste auf alle Sensoren der gewählten Geräte, in der Sensorliste nur auf die markierten Sensoren. Du kannst bis zu 10.000 Sensoren pausieren oder fortsetzen, das Intervall auf 30 Sekunden, 1 oder 5 Minuten setzen und einen Zeitplan zuweisen oder entfernen. **Unverändert** bewahrt die jeweilige Einstellung. Messwerte bleiben erhalten. Fehlt ein Sensor oder der gewählte Zeitplan, wird keine Änderung gespeichert.
+- Markiere unter **Sensoren** bis zu 256 Sensoren desselben Geräts und wähle **Kopieren**, um sie auf weiteren Geräten einzurichten. Das funktioniert ohne gespeicherte Vorlage. Die Zuordnung der Messziele folgt den Regeln für Gerätevorlagen. Prüfe insbesondere HTTPS-Pfade und erwartete Inhalte. Vorhandene Sensoren bleiben unverändert. Neue Kopien starten pausiert, ohne Zeitpläne, eigene Zugänge oder Messwerte. Das Ergebnis zeigt Hinweise je Zielgerät. Bereits abgeschlossene Kopien bleiben auch bei einem Abbruch bestehen.
+
+### Geräte aus CSV importieren und exportieren
+
+Öffne **Geräte → CSV importieren**. Über **Beispieldatei** erhältst du eine Vorlage. Verwende UTF-8 und Komma oder Semikolon als Trennzeichen. Pro Datei sind bis zu 1.000 Geräte und 1 MiB möglich.
+
+```csv
+Name;Adresse;Gruppe
+"Switch; West";192.0.2.10;Netzwerk
+Webserver;web.example.org;
+```
+
+1. Wähle die Datei. Die Kopfzeile braucht **Name** und **Adresse**. **Gruppe** ist optional. Bei leerer oder fehlender Gruppe gilt die im Dialog eingestellte Gruppe, anfangs **Server**. Auch **Address** und **Group** sind möglich.
+2. **Vorschau anzeigen** prüft die Zeilen ohne zu speichern. Fehler, doppelte Adressen und vorhandene Geräte sind gesperrt. Gleiche IP-Adressen in anderer Schreibweise zählen als Duplikate. Bei DNS-Namen ignoriert BorstiMon Großschreibung und den abschließenden Punkt. Es findet keine Namensauflösung statt.
+3. Wähle die gewünschten Zeilen und optional eine Gerätevorlage. **Auswahl importieren** prüft die Adressen erneut und legt nur neue Geräte an. Sie erben die Einstellungen ihrer Gruppe. Die Vorlage wird danach je Gerät angewendet. Lass den Dialog offen, bis die Verarbeitung abgeschlossen ist. Ohne Vorlage starten die Geräte ohne Sensoren.
+
+Markiere für den Export Geräte und wähle **CSV exportieren**. Die Datei enthält ausschließlich Name, Adresse und Gruppe. Zum Schutz vor Tabellenformeln erhalten Werte mit führendem `=`, `+`, `-` oder `@` ein vorangestelltes Apostroph. Prüfe diese Werte vor einem erneuten Import.
 
 ## Alarme und Benachrichtigungen
 
@@ -225,7 +249,7 @@ Der Beginn zählt mit, das Ende ist ausgeschlossen. Montag 22 Uhr bis 6 Uhr schl
 
 Außerhalb des Plans pausieren Messungen, Alarmauswertung und Benachrichtigungen für den Sensor. Im Graphen entstehen Lücken. Aktive Alarme bleiben gespeichert und sind während der Pause ausgeblendet. Der Sensor blockiert in dieser Zeit keine abhängigen Geräte. Eine manuelle Pause bleibt auch beim nächsten Zeitfenster bestehen.
 
-Unter **Alarme → Benachrichtigungen → Zeitpläne** siehst du die Anzahl der zugeordneten Sensoren. Änderungen gelten für alle Sensoren eines Plans. Zum Entfernen der Zuordnung wähle am Sensor **Zeitplan ändern → Rund um die Uhr**. Unbenutzte Pläne lassen sich zentral löschen. Neue Sensoren starten ohne zeitliche Einschränkung. Beim Klonen eines Geräts bleiben die Zuordnungen erhalten.
+Unter **Alarme → Benachrichtigungen → Zeitpläne** siehst du die Anzahl der zugeordneten Sensoren. Änderungen gelten für alle Sensoren eines Plans. Zum Entfernen der Zuordnung wähle am Sensor **Zeitplan ändern → Rund um die Uhr**. Unbenutzte Pläne lassen sich zentral löschen. Neue Sensoren starten ohne zeitliche Einschränkung. Beim Klonen eines Geräts kannst du die Zuordnungen übernehmen.
 
 ### Abhängigkeiten
 

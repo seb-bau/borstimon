@@ -75,6 +75,32 @@ func (spec sensorSpec) valid() bool {
 	return false
 }
 
+func validateSpecs(specs []sensorSpec) error {
+	if len(specs) < 1 || len(specs) > 256 {
+		return errors.New("Bitte 1 bis 256 Sensoren wählen.")
+	}
+	seen := map[[2]string]bool{}
+	for _, spec := range specs {
+		if !spec.valid() {
+			return errors.New("Sensortyp, Messziel oder Intervall ist ungültig.")
+		}
+		key := [2]string{spec.Kind, spec.Target}
+		if spec.Config != nil {
+			config := *spec.Config
+			config.validate(spec.Kind, "device.local")
+			key[1] = config.target()
+		}
+		if spec.Network != nil {
+			key[1] = spec.Network.target()
+		}
+		if seen[key] {
+			return errors.New("Dieses Messziel ist doppelt enthalten.")
+		}
+		seen[key] = true
+	}
+	return nil
+}
+
 func (s sensorEngine) templateRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/templates", func(w http.ResponseWriter, r *http.Request) {
 		rowJSON(w, s.db.QueryRowContext(r.Context(), `SELECT COALESCE(json_agg(t ORDER BY id>0,name),'[]') FROM device_templates t`))
@@ -104,30 +130,13 @@ func (s sensorEngine) saveTemplate(w http.ResponseWriter, r *http.Request) {
 		row = s.db.QueryRowContext(ctx, "DELETE FROM device_templates WHERE id=$1 AND revision=$2 RETURNING id", id, body.Revision)
 	} else {
 		body.Name = strings.TrimSpace(body.Name)
-		if body.Name == "" || utf8.RuneCountInString(body.Name) > 64 || strings.ContainsRune(body.Name, 0) || len(body.Sensors) < 1 || len(body.Sensors) > 256 {
+		if body.Name == "" || utf8.RuneCountInString(body.Name) > 64 || strings.ContainsRune(body.Name, 0) {
 			http.Error(w, "Bitte einen Namen und 1 bis 256 Sensoren angeben.", 400)
 			return
 		}
-		seen := map[[2]string]bool{}
-		for _, spec := range body.Sensors {
-			if !spec.valid() {
-				http.Error(w, "Sensortyp, Messziel oder Intervall ist ungültig.", 400)
-				return
-			}
-			key := [2]string{spec.Kind, spec.Target}
-			if spec.Config != nil {
-				config := *spec.Config
-				config.validate(spec.Kind, "device.local")
-				key[1] = config.target()
-			}
-			if spec.Network != nil {
-				key[1] = spec.Network.target()
-			}
-			if seen[key] {
-				http.Error(w, "Dieses Messziel ist in der Vorlage doppelt enthalten.", 400)
-				return
-			}
-			seen[key] = true
+		if err := validateSpecs(body.Sensors); err != nil {
+			http.Error(w, err.Error(), 400)
+			return
 		}
 		raw, err := json.Marshal(body.Sensors)
 		if err != nil {
@@ -298,8 +307,9 @@ func (s sensorEngine) applyTemplate(w http.ResponseWriter, r *http.Request) {
 		Template       int64
 		Revision       int
 		Address, Group string
+		Sensors        []sensorSpec
 	}
-	if !decode(w, r, &body) {
+	if !decodeLimit(w, r, &body, 1<<20) {
 		return
 	}
 	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
@@ -309,6 +319,21 @@ func (s sensorEngine) applyTemplate(w http.ResponseWriter, r *http.Request) {
 	lookup := `SELECT t.sensors,sh.fingerprint IS NOT NULL FROM device_templates t CROSS JOIN devices d` + sshJoins + `
  WHERE t.id=$1 AND t.revision=$2 AND d.id=$3 AND d.address=$4 AND d.group_name=$5`
 	args := []any{body.Template, body.Revision, id, body.Address, body.Group}
+	lock := " FOR SHARE OF d,t"
+	copying := body.Sensors != nil
+	if copying {
+		if body.Template != 0 || body.Revision != 0 {
+			http.Error(w, "Vorlage und direkte Kopie nicht kombinieren.", 400)
+			return
+		}
+		if err := validateSpecs(body.Sensors); err != nil {
+			http.Error(w, err.Error(), 400)
+			return
+		}
+		lookup = `SELECT '[]'::jsonb,false FROM devices d WHERE d.id=$1 AND d.address=$2 AND d.group_name=$3`
+		args = []any{id, body.Address, body.Group}
+		lock = " FOR SHARE OF d"
+	}
 	changed := func(err error) bool {
 		if errors.Is(err, sql.ErrNoRows) {
 			http.Error(w, "Gerät oder Vorlage wurde geändert. Bitte neu öffnen.", 409)
@@ -323,10 +348,12 @@ func (s sensorEngine) applyTemplate(w http.ResponseWriter, r *http.Request) {
 	if changed(s.db.QueryRowContext(ctx, lookup, args...).Scan(&raw, &sshReady)) {
 		return
 	}
-	var specs []sensorSpec
-	if err := json.Unmarshal(raw, &specs); err != nil {
-		fail(w, err)
-		return
+	specs := body.Sensors
+	if !copying {
+		if err := json.Unmarshal(raw, &specs); err != nil {
+			fail(w, err)
+			return
+		}
 	}
 	prepared, issues := s.prepareSensors(ctx, id, body.Address, specs)
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -335,17 +362,18 @@ func (s sensorEngine) applyTemplate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback()
-	if changed(tx.QueryRowContext(ctx, lookup+" FOR SHARE OF d,t", args...).Scan(&raw, &sshReady)) {
+	if changed(tx.QueryRowContext(ctx, lookup+lock, args...).Scan(&raw, &sshReady)) {
 		return
 	}
 	added, paused := 0, 0
 	for _, sensor := range prepared {
 		var result sql.Result
+		sensor.paused = copying
 		if sensor.Kind == "ping" {
-			result, err = tx.ExecContext(ctx, "INSERT INTO ping_sensors(device_id,interval_s) VALUES($1,$2) ON CONFLICT DO NOTHING", id, sensor.Interval)
+			result, err = tx.ExecContext(ctx, "INSERT INTO ping_sensors(device_id,interval_s,paused) VALUES($1,$2,$3) ON CONFLICT DO NOTHING", id, sensor.Interval, sensor.paused)
 		} else {
 			if strings.HasPrefix(sensor.Kind, "ssh_") {
-				sensor.paused = !sshReady
+				sensor.paused = copying || !sshReady
 			}
 			result, err = tx.ExecContext(ctx, `INSERT INTO snmp_sensors(device_id,kind,target,label,speed,interval_s,paused,web_config,network_config)
     VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT DO NOTHING`, id, sensor.Kind, sensor.Target, sensor.Label, sensor.speed, sensor.Interval, sensor.paused, sensor.web, sensor.network)
@@ -365,7 +393,7 @@ func (s sensorEngine) applyTemplate(w http.ResponseWriter, r *http.Request) {
 		fail(w, err)
 		return
 	}
-	if paused > 0 {
+	if paused > 0 && !copying {
 		issues = append(issues, "SSH pausiert. Zugang und Hostschlüssel am Gerät prüfen, dann Sensoren fortsetzen.")
 	}
 	reply(w, map[string]any{"added": added, "existing": len(prepared) - added, "paused": paused, "issues": issues})
