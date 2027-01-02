@@ -60,8 +60,8 @@ func (s sensorEngine) saveDevice(w http.ResponseWriter, r *http.Request) {
 		if err == nil && origin > 0 {
 			_, err = tx.ExecContext(ctx, `WITH copied AS (
    INSERT INTO ping_sensors(device_id,interval_s,paused,schedule_id) SELECT $1,interval_s,true,schedule_id FROM ping_sensors WHERE device_id=$2)
-   INSERT INTO snmp_sensors(device_id,kind,target,label,speed,interval_s,paused,web_config,schedule_id)
-   SELECT $1,kind,target,label,speed,interval_s,true,web_config,schedule_id FROM snmp_sensors WHERE device_id=$2`, id, origin)
+   INSERT INTO snmp_sensors(device_id,kind,target,label,speed,interval_s,paused,web_config,network_config,schedule_id)
+   SELECT $1,kind,target,label,speed,interval_s,true,web_config,network_config,schedule_id FROM snmp_sensors WHERE device_id=$2`, id, origin)
 		}
 	} else {
 		_, err = tx.ExecContext(ctx, "UPDATE devices SET name=$2,address=$3,group_name=$4 WHERE id=$1", id, input.Name, input.Address, input.Group)
@@ -97,6 +97,7 @@ func (s sensorEngine) saveDevice(w http.ResponseWriter, r *http.Request) {
 	}
 	var raw json.RawMessage
 	err = tx.QueryRowContext(ctx, `SELECT json_build_object('id',$1::bigint,'port',(SELECT port FROM snmp_groups WHERE group_name=$2),
+    'groupVersion',(SELECT version FROM snmp_groups WHERE group_name=$2),
     'sshPort',(SELECT port FROM ssh_groups WHERE group_name=$2))`, id, input.Group).Scan(&raw)
 	if err != nil {
 		fail(w, err)
@@ -121,8 +122,9 @@ func resetDevice(ctx context.Context, tx *sql.Tx, id int64, changed bool) error 
  UPDATE ping_sensors SET generation=generation+1,busy_until='-infinity',next_run=now() WHERE device_id=$1 RETURNING id),
  s AS (
  UPDATE snmp_sensors t SET generation=generation+1,busy_until='-infinity',baseline=NULL,next_run=now(),
+ last_answer=CASE WHEN $2 THEN NULL ELSE last_answer END,
  web_result=CASE WHEN $2 THEN NULL ELSE web_result END,
- paused=paused OR $2 OR CASE WHEN kind IN ('certificate','content') THEN false
+ paused=paused OR $2 OR CASE WHEN kind IN ('certificate','content','tcp','dns') THEN false
  WHEN starts_with(kind,'ssh_') THEN NOT EXISTS(
   SELECT 1 FROM devices d LEFT JOIN ssh_devices c ON c.device_id=d.id LEFT JOIN ssh_groups g ON g.group_name=d.group_name
   JOIN ssh_hosts h ON h.device_id=d.id AND h.port=coalesce(c.port,g.port) WHERE d.id=$1)

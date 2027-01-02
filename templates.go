@@ -30,11 +30,12 @@ INSERT INTO device_templates(id,name,sensors) OVERRIDING SYSTEM VALUE VALUES
  ON CONFLICT(id) DO NOTHING;`
 
 type sensorSpec struct {
-	Kind     string     `json:"kind"`
-	Target   string     `json:"target,omitempty"`
-	Label    string     `json:"label,omitempty"`
-	Interval int        `json:"interval"`
-	Config   *webConfig `json:"config,omitempty"`
+	Kind     string         `json:"kind"`
+	Target   string         `json:"target,omitempty"`
+	Label    string         `json:"label,omitempty"`
+	Interval int            `json:"interval"`
+	Network  *networkConfig `json:"network,omitempty"`
+	Config   *webConfig     `json:"config,omitempty"`
 }
 
 func (spec sensorSpec) valid() bool {
@@ -43,6 +44,12 @@ func (spec sensorSpec) valid() bool {
 	}
 	if spec.Kind != "oid" && spec.Label != "" {
 		return false
+	}
+	if spec.Network != nil {
+		if spec.Target != "" || spec.Config != nil {
+			return false
+		}
+		return spec.Network.validate(spec.Kind) == nil
 	}
 	if spec.Config != nil {
 		if spec.Target != "" {
@@ -113,6 +120,9 @@ func (s sensorEngine) saveTemplate(w http.ResponseWriter, r *http.Request) {
 				config.validate(spec.Kind, "device.local")
 				key[1] = config.target()
 			}
+			if spec.Network != nil {
+				key[1] = spec.Network.target()
+			}
 			if seen[key] {
 				http.Error(w, "Dieses Messziel ist in der Vorlage doppelt enthalten.", 400)
 				return
@@ -149,9 +159,10 @@ func (s sensorEngine) saveTemplate(w http.ResponseWriter, r *http.Request) {
 
 type preparedSensor struct {
 	sensorSpec
-	speed  uint64
-	paused bool
-	web    any
+	speed   uint64
+	paused  bool
+	web     any
+	network any
 }
 
 func matchResource(spec sensorSpec, options []portInfo) (portInfo, bool) {
@@ -200,6 +211,19 @@ func (s sensorEngine) prepareSensors(ctx context.Context, id int64, address stri
 		sensor := preparedSensor{sensorSpec: spec}
 		switch spec.Kind {
 		case "ping":
+		case "tcp", "dns":
+			if spec.Network == nil || spec.Network.validate(spec.Kind) != nil {
+				issues = append(issues, "Netzwerkeinstellungen ungültig.")
+				continue
+			}
+			raw, err := json.Marshal(spec.Network)
+			if err != nil {
+				issues = append(issues, "Netzwerkeinstellungen ungültig.")
+				continue
+			}
+			sensor.network = string(raw)
+			sensor.Target = spec.Network.target()
+			sensor.Label = spec.Network.label()
 		case "certificate", "content":
 			config := *spec.Config
 			if err := config.validate(spec.Kind, address); err != nil {
@@ -323,8 +347,8 @@ func (s sensorEngine) applyTemplate(w http.ResponseWriter, r *http.Request) {
 			if strings.HasPrefix(sensor.Kind, "ssh_") {
 				sensor.paused = !sshReady
 			}
-			result, err = tx.ExecContext(ctx, `INSERT INTO snmp_sensors(device_id,kind,target,label,speed,interval_s,paused,web_config)
-    VALUES($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT DO NOTHING`, id, sensor.Kind, sensor.Target, sensor.Label, sensor.speed, sensor.Interval, sensor.paused, sensor.web)
+			result, err = tx.ExecContext(ctx, `INSERT INTO snmp_sensors(device_id,kind,target,label,speed,interval_s,paused,web_config,network_config)
+    VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT DO NOTHING`, id, sensor.Kind, sensor.Target, sensor.Label, sensor.speed, sensor.Interval, sensor.paused, sensor.web, sensor.network)
 		}
 		if err != nil {
 			fail(w, err)
