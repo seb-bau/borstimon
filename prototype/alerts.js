@@ -4,7 +4,7 @@ const alarmMetrics = {
   outgoing:'Versand (Mbit/s)',certificate:'Zertifikat (Resttage)',content:'HTTPS · Antwortzeit (ms)',
   uptime:'Betriebszeit (s)',oid:'SNMP · OID-Rohwert'
 }
-const alertTabs = {active:'Aktive Alarme',events:'Protokoll',rules:'Alarmregeln',windows:'Wartung',mail:'E-Mail'}
+const alertTabs = {active:'Aktive Alarme',events:'Protokoll',rules:'Alarmregeln',windows:'Wartung',schedules:'Zeitpläne',mail:'E-Mail'}
 const alertLevels = ['Entwarnung','Warnung','Kritisch']
 const deliveryLabels = {off:'Ohne E-Mail',pending:'Versand ausstehend',sent:'An SMTP übergeben',failed:'Versand fehlgeschlagen',cancelled:'Versand verworfen'}
 
@@ -77,6 +77,11 @@ async function openAlerts(tab = 'active',scope = '*',notice = '',metric = 'statu
   }
   const root = get('alarmBody')
   try {
+    if (tab === 'schedules') {
+      get('alarmNotice').textContent = notice
+      await scheduleList(root)
+      return
+    }
     const data = await request('','GET',undefined,'/api/alerts')
     if (!root.isConnected || !modal.open) return
     root.replaceChildren()
@@ -96,7 +101,9 @@ async function openAlerts(tab = 'active',scope = '*',notice = '',metric = 'statu
           const line = alertLine(root,item.group + ' / ' + item.name + ' · ' + item.sensor,
             alarmMetrics[item.metric] + ' · ' + item.reason + ' · seit ' + alertTime(item.since) +
             ' · Regel von ' + scopes.get(item.scope) + (device?.maintenance ? ' · Wartung' : ''),item.level)
-          line.append(alertButton('Anzeigen',() => {
+          if (item.assignee) line.querySelector('div').append(textElement('small','Bearbeiter · ' + item.assignee))
+          line.append(alertButton(item.ackBy ? 'Quittiert · ' + item.ackBy : 'Bearbeiten',() => openIncident(item.incident,tab)))
+          line.append(alertButton('Sensor',() => {
             modal.close()
             choose(item.device,item.source)
           }))
@@ -106,7 +113,8 @@ async function openAlerts(tab = 'active',scope = '*',notice = '',metric = 'statu
           let delivery = deliveryLabels[item.delivery]
           if (item.error) delivery += ' · ' + item.error
           if (item.delivery === 'pending' && item.attempts) delivery += ' · Neuer Versuch ab ' + alertTime(item.next_try)
-          alertLine(root,item.title,item.reason + ' · ' + alertTime(item.happened) + ' · ' + delivery,item.level)
+          const line = alertLine(root,item.title,item.reason + ' · ' + alertTime(item.happened) + ' · ' + delivery,item.level)
+          if (item.incident) line.append(alertButton('Verlauf',() => openIncident(item.incident,tab)))
         }
       }
     }
@@ -255,4 +263,179 @@ function mailEditor(root,mail) {
     for (const key of ['Host','Mode','User','From','Recipients']) config[key] = values.get(key)
     changeAlerts('/mail','PUT',{Config:config,Password:values.get('password')},'mail','*','SMTP-Einstellungen gespeichert.')
   }
+}
+
+async function openIncident(id,back) {
+  const path = '/incidents/' + id
+  let level
+  dialog('Alarm bearbeiten','<div id="incident">Alarm wird geladen …</div>',async (fields,action) => {
+    if (!level || !action || root.hasAttribute('aria-busy')) return
+    const input = {action,level,comment:fields.get('comment')}
+    if (action === 'assign') input.assignee = fields.get('assignee')
+    root.setAttribute('aria-busy','true')
+    try {
+      await request(path,'POST',input,'/api/alerts')
+      if (root.isConnected && modal.open) openIncident(id,back)
+      refresh()
+    } catch (error) {
+      if (root.isConnected) message(error,get('formError'))
+    } finally {
+      root.removeAttribute('aria-busy')
+    }
+  })
+  const root = get('incident')
+  try {
+    const {title,current,admins,notes} = await request(path,'GET',undefined,'/api/alerts')
+    if (!root.isConnected || !modal.open) return
+    root.replaceChildren()
+    if (back) root.append(alertButton('Zurück zum Überblick',() => openAlerts(back)))
+    if (current) {
+      level = current.level
+      alertLine(root,title || 'Alarm',current.reason + ' · seit ' + alertTime(current.since),level)
+      root.append(textElement('p',current.ackBy ? 'Quittiert von ' + current.ackBy + ' am ' + alertTime(current.ackAt) :
+        'Offen · Eine Quittierung stoppt ausstehende Alarmmails. Die Überwachung läuft weiter.'))
+      const editor = document.createElement('div')
+      editor.innerHTML = `<label>Kommentar<textarea rows="3" name="comment" maxlength="1000" placeholder="Was wurde geprüft?"></textarea></label>
+        <div class="tools"><button class="primary" value="${current.ackBy ? 'reopen' : 'acknowledge'}">${current.ackBy ? 'Quittierung aufheben' : 'Quittieren'}</button>
+        <button value="comment">Kommentieren</button></div>
+        <label>Bearbeiter<select name="assignee"></select></label>
+        <button value="assign">Zuweisung speichern</button>`
+      const select = editor.querySelector('select')
+      select.append(new Option('Nicht zugewiesen',''))
+      for (const name of admins) select.append(new Option(name,name))
+      if (current.assignee && !admins.includes(current.assignee)) select.append(new Option(current.assignee + ' (inaktiv)',current.assignee))
+      select.value = current.assignee
+      const assign = editor.querySelector('[value=assign]')
+      select.onchange = () => assign.disabled = select.value === current.assignee
+      select.onchange()
+      root.append(editor)
+    } else {
+      get('modalTitle').textContent = 'Alarmverlauf'
+      alertLine(root,title,'Alarm nicht mehr aktiv')
+    }
+    root.append(textElement('h3','Verlauf'))
+    if (!notes.length) root.append(textElement('small','Noch keine Einträge.'))
+    for (const note of notes) {
+      const action = {acknowledge:'Quittiert',reopen:'Quittierung aufgehoben',comment:'Kommentar',
+        escalate:'Eskalation auf kritisch',assign:note.assignee ? 'Zugewiesen an ' + note.assignee : 'Zuweisung entfernt'}[note.action]
+      const entry = alertLine(root,action,(note.author || 'BorstiMon') + ' · ' + alertTime(note.created))
+      if (note.comment) entry.querySelector('div').append(textElement('p',note.comment))
+    }
+  } catch (error) {
+    if (root.isConnected) {
+      root.replaceChildren()
+      message(error,get('formError'))
+    }
+  }
+}
+
+const weekdays = ['Mo','Di','Mi','Do','Fr','Sa','So']
+
+function clockTime(minutes) {
+  return [Math.floor(minutes/60),minutes%60].map(value => String(value).padStart(2,'0')).join(':')
+}
+
+function scheduleText(plan) {
+  const days = plan.days.map(day => weekdays[day-1]).join(', ')
+  const times = plan.starts === plan.ends ? 'ganztägig' : clockTime(plan.starts) + '–' + clockTime(plan.ends) + (plan.starts > plan.ends ? ' (Folgetag)' : '')
+  return days + ' · ' + times + ' · ' + plan.zone
+}
+
+async function scheduleList(root,item,selectedPlan) {
+  const plans = await request('/schedules','GET',undefined,'/api/alerts')
+  if (!root.isConnected || !modal.open) return
+  const back = saved => item ? sensorSchedule(item,saved?.id) : openAlerts('schedules')
+  root.replaceChildren()
+  if (item) {
+    const label = textElement('label','Messzeiten für ' + sensorTitle(item))
+    const select = document.createElement('select')
+    select.name = 'schedule'
+    select.append(new Option('Rund um die Uhr','0'))
+    for (const plan of plans) select.append(new Option(plan.name,plan.id))
+    select.value = String(selectedPlan || item.schedule || 0)
+    label.append(select)
+    const info = textElement('p','')
+    const edit = alertButton('Bearbeiten',() => scheduleEditor(plans.find(plan => plan.id === Number(select.value)),back))
+    select.onchange = () => {
+      const plan = plans.find(plan => plan.id === Number(select.value))
+      info.textContent = plan ? scheduleText(plan) : 'Ohne Zeitplan gelten keine zeitlichen Einschränkungen.'
+      edit.hidden = !plan
+    }
+    select.onchange()
+    const actions = node('div','tools')
+    actions.append(node('button','primary','Speichern'),edit,alertButton('Neuer Zeitplan',() => scheduleEditor(null,back)))
+    root.append(label,info,actions)
+    return
+  }
+  root.append(textElement('p','Wähle am Sensor „Zeitplan“, um die Messzeiten festzulegen. Außerhalb dieser Zeiten pausiert die Überwachung.'),
+    alertButton('Neuer Zeitplan',() => scheduleEditor(null,back)))
+  for (const plan of plans) {
+    const row = alertLine(root,plan.name,scheduleText(plan) + ' · ' + plan.sensors + (plan.sensors === 1 ? ' Sensor' : ' Sensoren'))
+    row.append(alertButton('Bearbeiten',() => scheduleEditor(plan,back)))
+    if (!plan.sensors) row.append(alertButton('Löschen',() => {
+      if (confirm('Zeitplan „' + plan.name + '“ löschen?')) changeAlerts('/schedules','DELETE',{id:plan.id},'schedules','*','Zeitplan gelöscht.')
+    }))
+  }
+}
+
+function sensorSchedule(item,selectedPlan) {
+  dialog('Zeitplan','<div id="planSelection">Zeitpläne werden geladen …</div>',async fields => {
+    if (!fields.get('schedule')) return
+    try {
+      await request('/assignment','PUT',{source:sourceId(item),id:Number(fields.get('schedule'))},'/api/alerts')
+      if (root.isConnected) modal.close()
+      refresh()
+    } catch (error) {
+      if (root.isConnected) message(error,get('formError'))
+    }
+  })
+  const root = get('planSelection')
+  scheduleList(root,item,selectedPlan).catch(error => {
+    if (root.isConnected) message(error,get('formError'))
+  })
+}
+
+function scheduleEditor(plan,back) {
+  const minutes = value => {
+    const [hour,minute] = value.split(':').map(Number)
+    return hour*60+minute
+  }
+  dialog(plan ? 'Zeitplan bearbeiten' : 'Neuer Zeitplan',`<label>Name<input name="name" required maxlength="64" placeholder="Geschäftszeiten"></label>
+    <div class="tools" id="weekdays"></div>
+    <div class="tools"><label>Von<input type="time" name="starts" required></label><label>Bis<input type="time" name="ends" required></label></div>
+    <label>Zeitzone<select name="zone"><option>Europe/Berlin</option><option>UTC</option></select></label>
+    <p>Liegt das Ende vor dem Beginn, läuft die Überwachung bis zum Folgetag. Gleiche Uhrzeiten bedeuten ganztägig.</p>
+    <p id="planImpact"></p><div class="tools"><button class="primary">Zeitplan speichern</button></div>`,async fields => {
+      const input = {id:plan?.id || 0,name:fields.get('name'),days:fields.getAll('day').map(Number),
+        starts:minutes(fields.get('starts')),ends:minutes(fields.get('ends')),zone:fields.get('zone')}
+      try {
+        const saved = await request('/schedules','PUT',input,'/api/alerts')
+        if (form.isConnected && modal.open) back(saved)
+        refresh()
+      } catch (error) {
+        if (form.isConnected) message(error,get('formError'))
+      }
+    })
+  const form = modal.querySelector('form')
+  form.elements.namedItem('name').value = plan?.name || ''
+  form.elements.starts.value = clockTime(plan?.starts ?? 480)
+  form.elements.ends.value = clockTime(plan?.ends ?? 1080)
+  form.elements.zone.value = plan?.zone || 'Europe/Berlin'
+  weekdays.forEach((name,index) => {
+    const label = node('label','check',name)
+    const checkbox = document.createElement('input')
+    checkbox.type = 'checkbox'
+    checkbox.name = 'day'
+    checkbox.value = index+1
+    checkbox.checked = plan ? plan.days.includes(index+1) : index<5
+    label.prepend(checkbox)
+    get('weekdays').append(label)
+  })
+  if (plan?.sensors) get('planImpact').textContent = 'Die Änderung gilt für alle zugeordneten Sensoren (' + plan.sensors + ').'
+  form.querySelector('button').after(alertButton('Abbrechen',back))
+}
+
+function scheduleButton(item) {
+  if (item.scheduledOff) get('problem').textContent = 'Außerhalb des Zeitplans · Die Messungen pausieren.'
+  if (account.admin) get('pause').before(alertButton(item.schedule ? 'Zeitplan ändern' : 'Zeitplan',() => sensorSchedule(item)))
 }
