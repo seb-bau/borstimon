@@ -137,10 +137,14 @@ func (n notification) message(from string) string {
 }
 
 func (s sensorEngine) deliver(ctx context.Context, c mailSettings, n notification, roots *x509.CertPool) error {
+	return s.sendMessage(ctx, c, n.recipients, n.message(c.From), roots)
+}
+
+func (s sensorEngine) sendMessage(ctx context.Context, c mailSettings, to, body string, roots *x509.CertPool) error {
 	if err := c.validate(); err != nil {
 		return err
 	}
-	recipients, err := mailAddresses(n.recipients)
+	recipients, err := mailAddresses(to)
 	if err != nil {
 		return err
 	}
@@ -195,7 +199,7 @@ func (s sensorEngine) deliver(ctx context.Context, c mailSettings, n notificatio
 	if err != nil {
 		return errors.New("SMTP-Server nimmt keine Nachricht an.")
 	}
-	if _, err = out.Write([]byte(n.message(c.From))); err != nil || out.Close() != nil {
+	if _, err = out.Write([]byte(body)); err != nil || out.Close() != nil {
 		return errors.New("SMTP-Server hat die Nachricht nicht bestätigt.")
 	}
 	client.Quit()

@@ -77,7 +77,7 @@ func monitoredRoutes(db *sql.DB, web string, key []byte, monitor *systemMonitor)
 	mux.HandleFunc("GET /api/system", monitor.status)
 	mux.HandleFunc("POST /api/system/backup", monitor.backupNow)
 	mux.HandleFunc("PUT /api/system/plan", monitor.setPlan)
-	for _, file := range []string{"live.html", "live.js", "history.js", "dashboard.js", "system.js", "system.css", "discovery.js", "monitor.css", "accounts.js", "snmp.js", "ssh.js", "https.js", "alerts.js", "style.css", "borstimon.webp"} {
+	for _, file := range []string{"live.html", "live.js", "history.js", "dashboard.js", "system.js", "system.css", "reports.js", "reports.css", "discovery.js", "monitor.css", "accounts.js", "snmp.js", "ssh.js", "https.js", "alerts.js", "style.css", "borstimon.webp"} {
 		path := "/" + file
 		if file == "live.html" {
 			path = "/{$}"
@@ -101,6 +101,9 @@ func monitoredRoutes(db *sql.DB, web string, key []byte, monitor *systemMonitor)
 	}
 	service := sensorEngine{db, key}
 	service.alertRoutes(mux)
+	mux.HandleFunc("GET /api/reports", service.report)
+	mux.HandleFunc("GET /api/reports/plan", service.reportSettings)
+	mux.HandleFunc("PUT /api/reports/plan", service.reportSettings)
 	discovery := discoveryService{db, localInventory}
 	mux.HandleFunc("GET /api/discovery", discovery.list)
 	mux.HandleFunc("POST /api/discovery", discovery.adopt)
