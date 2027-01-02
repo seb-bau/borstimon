@@ -1,5 +1,5 @@
 const templateTypes = {
-  ping:'Ping',uptime:'SNMP · Betriebszeit',cpu:'SNMP · CPU',ram:'SNMP · RAM',disk:'SNMP · Festplatte',
+  ping:'Ping',tcp:'TCP-Port',dns:'DNS-Abfrage',uptime:'SNMP · Betriebszeit',cpu:'SNMP · CPU',ram:'SNMP · RAM',disk:'SNMP · Festplatte',
   traffic:'SNMP · Traffic',oid:'SNMP · OID',ssh_cpu:'SSH · CPU',ssh_ram:'SSH · RAM',
   ssh_disk:'SSH · Festplatte',ssh_service:'SSH · Dienst',certificate:'HTTPS · Zertifikat',content:'HTTPS · Inhalt'
 }
@@ -9,6 +9,7 @@ function templateSpec(device,item) {
   if (['traffic','disk','ram'].includes(item.kind)) spec.target = item.label
   if (['ssh_disk','ssh_service','oid'].includes(item.kind)) spec.target = item.target
   if (item.kind === 'oid') spec.label = item.label
+  if (item.network) spec.network = {...item.network}
   if (item.webConfig) {
     spec.config = {...item.webConfig}
     if (spec.config.host.toLowerCase() === device.address.toLowerCase()) spec.config.host = ''
@@ -17,6 +18,11 @@ function templateSpec(device,item) {
 }
 
 function specTitle(spec) {
+  if (spec.network) {
+    const config = spec.network
+    const query = spec.kind === 'dns' ? config.name + ' · ' + config.record + ' · ' : ''
+    return templateTypes[spec.kind] + ' · ' + query + 'Port ' + config.port
+  }
   const config = spec.config
   const target = config ? (config.host || 'Geräteadresse') + ':' + config.port + (config.path || '') : spec.target
   return templateTypes[spec.kind] + (target ? ' · ' + target : '')
@@ -238,6 +244,7 @@ function editTemplate(template,source,device = source) {
     <div class="batchScroll" id="specList"></div>
     <div class="tools specTools"><select aria-label="Sensortyp" id="specType"></select>
       <input id="specTarget" aria-label="Messziel" maxlength="256" hidden><button type="button" id="specAdd">Hinzufügen</button></div>
+    <div id="specNetwork"></div>
     <small>Weitere Messziele und HTTPS-Einstellungen lassen sich am Gerät über „Als Vorlage speichern“ übernehmen. Pfade und erwartete Inhalte vorher auf vertrauliche Daten prüfen.</small>
     <div class="actions"><button type="button" id="templateDelete" hidden>Löschen</button>
     <button type="button" id="templateBack">Zurück</button><button class="primary">Vorlage speichern</button></div>`,() => save(false))
@@ -253,6 +260,7 @@ function editTemplate(template,source,device = source) {
     check.type = 'checkbox'
     check.checked = enabled
     const caption = node('span','caption',specTitle(spec))
+    if (spec.network?.expected) caption.append(textElement('small','Erwartet · ' + spec.network.expected))
     if (spec.config?.expected) caption.append(textElement('small','Erwartet · ' + spec.config.expected))
     label.append(check,caption)
     const interval = node('select','')
@@ -275,6 +283,7 @@ function editTemplate(template,source,device = source) {
   for (const [kind,title] of Object.entries(templateTypes)) if (kind !== 'content') type.append(new Option(title,kind))
   type.value = 'uptime'
   type.onchange = () => {
+    get('specNetwork').innerHTML = networkNames[type.value] ? networkFields(type.value,false,true) : ''
     target.hidden = !hints[type.value]
     target.value = ''
     target.placeholder = hints[type.value] || ''
@@ -284,6 +293,10 @@ function editTemplate(template,source,device = source) {
     if (!target.hidden) {
       spec.target = target.value.trim()
       if (!spec.target) return message(new Error('Bitte ein Messziel angeben.'),get('formError'))
+    }
+    if (networkNames[spec.kind]) {
+      spec.network = networkValues(spec.kind,new FormData(type.form))
+      if (!spec.network.port || (spec.kind === 'dns' && !spec.network.name)) return message(new Error('Bitte das Messziel vervollständigen.'),get('formError'))
     }
     if (spec.kind === 'certificate') spec.config = {port:443,warning:30,critical:7}
     message(null,get('formError'))
