@@ -32,7 +32,7 @@ CREATE TABLE IF NOT EXISTS ping_samples (
  problem text NOT NULL,
  PRIMARY KEY (sensor_id, measured_at)
 );
-CREATE INDEX IF NOT EXISTS ping_expiry ON ping_samples(measured_at);` + snmpSchema + alertSchema + accountSchema + dependencySchema + dashboardSchema + pingStore.archiveSchema() + sensorStore.archiveSchema() + templateSchema
+CREATE INDEX IF NOT EXISTS ping_expiry ON ping_samples(measured_at);` + snmpSchema + alertSchema + accountSchema + dependencySchema + dashboardSchema + pingStore.archiveSchema() + sensorStore.archiveSchema() + templateSchema + systemSchema
 
 type engine struct {
 	db    *sql.DB
@@ -91,7 +91,7 @@ func (e engine) measure(ctx context.Context, j job) error {
 	return err
 }
 
-func (e engine) run(ctx context.Context) {
+func (e engine) run(ctx context.Context, health *activity) {
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
 	slots := make(chan struct{}, 64)
@@ -101,6 +101,7 @@ func (e engine) run(ctx context.Context) {
 
 		if free := cap(slots) - len(slots); free > 0 {
 			jobs, err := e.claim(ctx, free)
+			health.beat(err)
 			if err != nil && ctx.Err() == nil {
 				log.Printf("Abfrageplanung: %v", err)
 			}
@@ -111,10 +112,13 @@ func (e engine) run(ctx context.Context) {
 					defer workers.Done()
 					defer func() { <-slots }()
 					if err := e.measure(ctx, j); err != nil && ctx.Err() == nil {
+						health.beat(err)
 						log.Printf("Ping-Sensor %d: %v", j.id, err)
 					}
 				}()
 			}
+		} else {
+			health.beat(nil)
 		}
 		select {
 		case <-ctx.Done():

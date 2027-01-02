@@ -306,7 +306,7 @@ func (s sensorEngine) pollDevice(ctx context.Context, id, batchID int64) error {
 	return nil
 }
 
-func (s sensorEngine) run(ctx context.Context) {
+func (s sensorEngine) run(ctx context.Context, health *activity) {
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
 	var wg sync.WaitGroup
@@ -321,11 +321,13 @@ func (s sensorEngine) run(ctx context.Context) {
 
 		free := cap(slots) - len(slots)
 		if free == 0 {
+			health.beat(nil)
 			continue
 		}
 		rows, err := s.db.QueryContext(ctx, `SELECT device_id,`+sensorBatch+` FROM snmp_sensors
    WHERE NOT paused AND next_run<=now() AND busy_until<=now()
    GROUP BY 1,2 ORDER BY min(next_run) LIMIT $1`, free)
+		health.beat(err)
 		if err != nil {
 			log.Printf("Sensorplanung: %v", err)
 			continue
@@ -343,11 +345,13 @@ func (s sensorEngine) run(ctx context.Context) {
 				defer wg.Done()
 				defer func() { <-slots }()
 				if err := s.pollDevice(ctx, id, batchID); err != nil && ctx.Err() == nil {
+					health.beat(err)
 					log.Printf("Sensoren für Gerät %d: %v", id, err)
 				}
 			}()
 		}
 		if rows.Err() != nil && ctx.Err() == nil {
+			health.beat(rows.Err())
 			log.Printf("Sensorplanung: %v", rows.Err())
 		}
 		rows.Close()
