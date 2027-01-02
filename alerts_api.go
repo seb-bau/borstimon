@@ -14,6 +14,9 @@ import (
 
 func (s sensorEngine) alertRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/alerts", s.alertOverview)
+	mux.HandleFunc("PUT /api/alerts/channels", s.channelSettings)
+	mux.HandleFunc("DELETE /api/alerts/channels", s.channelSettings)
+	mux.HandleFunc("POST /api/alerts/channels/{channel}/test", s.channelTest)
 	mux.HandleFunc("GET /api/alerts/incidents/{incident}", s.incident)
 	mux.HandleFunc("POST /api/alerts/incidents/{incident}", s.incident)
 	mux.HandleFunc("GET /api/alerts/schedules", s.schedules)
@@ -31,13 +34,14 @@ func (s sensorEngine) alertRoutes(mux *http.ServeMux) {
 func (s sensorEngine) alertOverview(w http.ResponseWriter, r *http.Request) {
 	rowJSON(w, s.db.QueryRowContext(r.Context(), `SELECT json_build_object(
  'mail',(SELECT config || jsonb_build_object('HasPassword',secret IS NOT NULL) FROM alert_mail),
+ 'channels',coalesce((SELECT json_agg(json_build_object('ID',id,'Name',name,'Kind',kind,'Enabled',enabled) ORDER BY name) FROM alert_channels),'[]'),
  'rules',coalesce((SELECT json_agg(config ORDER BY scope,metric) FROM alert_rules),'[]'),
  'windows',coalesce((SELECT json_agg(w ORDER BY starts) FROM alert_windows w WHERE ends>now()),'[]'),
  'active',coalesce((SELECT json_agg(json_build_object('level',a.level,'since',a.since,'device',d.id,
  'name',d.name,'group',d.group_name,'sensor',coalesce(s.label,'Ping'),'source',a.source,
- 'incident',a.incident_id,'ackBy',a.acknowledged_by,'assignee',a.assignee,'metric',r.metric,'scope',r.scope,'reason',a.reason) ORDER BY a.acknowledged_at IS NULL DESC,a.level DESC,a.since DESC)`+activeAlarms+`),'[]'),
+ 'stage',a.stage,'next',CASE WHEN a.acknowledged_at IS NULL THEN a.notice_at END,'incident',a.incident_id,'ackBy',a.acknowledged_by,'assignee',a.assignee,'metric',r.metric,'scope',r.scope,'reason',a.reason) ORDER BY a.acknowledged_at IS NULL DESC,a.level DESC,a.since DESC)`+activeAlarms+`),'[]'),
  'events',coalesce((SELECT json_agg(e ORDER BY e.id DESC) FROM
- (SELECT id,incident_id AS incident,happened,title,level,reason,delivery,error,attempts,next_try FROM alert_events ORDER BY id DESC LIMIT 100)e),'[]'))`))
+ (SELECT id,incident_id AS incident,channel_id,channel_name,notice,stage,happened,title,level,reason,delivery,error,attempts,next_try FROM alert_events ORDER BY id DESC LIMIT 100)e),'[]'))`))
 }
 
 func (s sensorEngine) validScope(ctx context.Context, scope string) bool {
@@ -52,6 +56,9 @@ func (s sensorEngine) validScope(ctx context.Context, scope string) bool {
 }
 
 func (r alertRule) validate() error {
+	if err := r.validateNotices(); err != nil {
+		return err
+	}
 	unit, known := alertUnits[r.Metric]
 	if !known {
 		return errors.New("Unbekannte Messgröße.")
@@ -91,6 +98,9 @@ func (s sensorEngine) changeRule(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	rule.ID = 0
 	rule.Recipients = strings.TrimSpace(rule.Recipients)
+	for i := range rule.Stages {
+		rule.Stages[i].Recipients = strings.TrimSpace(rule.Stages[i].Recipients)
+	}
 	if !s.validScope(ctx, rule.Scope) {
 		http.Error(w, "Gerät oder Gruppe fehlt.", 400)
 		return
@@ -115,6 +125,15 @@ func (s sensorEngine) changeRule(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodDelete {
 		changed, err = tx.ExecContext(ctx, "DELETE FROM alert_rules WHERE scope=$1 AND metric=$2", rule.Scope, rule.Metric)
 	} else {
+		ok, errCheck := rule.validChannels(ctx, tx)
+		if errCheck != nil {
+			fail(w, errCheck)
+			return
+		}
+		if !ok {
+			http.Error(w, "Ein ausgewählter Kanal fehlt. Bitte die Regel erneut öffnen.", 400)
+			return
+		}
 		raw, _ := json.Marshal(rule)
 		changed, err = tx.ExecContext(ctx, `INSERT INTO alert_rules(scope,metric,config) VALUES($1,$2,$3)
     ON CONFLICT(scope,metric) DO UPDATE SET config=excluded.config WHERE alert_rules.config IS DISTINCT FROM excluded.config`, rule.Scope, rule.Metric, string(raw))
