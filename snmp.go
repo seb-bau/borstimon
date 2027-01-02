@@ -1,14 +1,12 @@
 package main
 
 import (
-	"context"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 	"unicode/utf8"
 
 	snmp "github.com/gosnmp/gosnmp"
@@ -34,15 +32,6 @@ var names = map[string]string{
 type agent interface {
 	Get([]string) (*snmp.SnmpPacket, error)
 	GetBulk([]string, uint8, uint32) (*snmp.SnmpPacket, error)
-}
-
-func connect(ctx context.Context, address string, port uint16, community string) (*snmp.GoSNMP, error) {
-	client := &snmp.GoSNMP{Context: ctx, Target: address, Port: port, Community: community,
-		Version: snmp.Version2c, Timeout: 1200 * time.Millisecond, Retries: 1}
-	if err := client.Connect(); err != nil {
-		return nil, err
-	}
-	return client, nil
 }
 
 func oidParts(oid string) []uint32 {
@@ -91,12 +80,22 @@ func display(p snmp.SnmpPDU) string {
 
 type values map[string]snmp.SnmpPDU
 
-var errRead = errors.New("SNMP-Abfrage fehlgeschlagen. Adresse, Port, Community und Leserechte prüfen.")
+var errRead = errors.New("SNMP-Abfrage fehlgeschlagen. Adresse, Port, Zugangsdaten und Leserechte prüfen.")
+
+func validResponse(client agent, packet *snmp.SnmpPacket) bool {
+	if packet == nil || packet.Error != snmp.NoError || packet.PDUType == snmp.Report {
+		return false
+	}
+	if session, ok := client.(*snmp.GoSNMP); ok && session.Version == snmp.Version3 {
+		return packet.Version == snmp.Version3 && packet.PDUType == snmp.GetResponse && packet.MsgFlags&snmp.AuthPriv == session.MsgFlags&snmp.AuthPriv
+	}
+	return true
+}
 
 func readValues(client agent, oids []string) (values, error) {
 	result := values{}
 	packet, err := client.Get(oids)
-	if err != nil || packet == nil || packet.Error != snmp.NoError {
+	if err != nil || !validResponse(client, packet) {
 		return nil, errRead
 	}
 	for _, p := range packet.Variables {
@@ -118,7 +117,7 @@ func walkPage(client agent, root, cursor string, limit int) ([]snmp.SnmpPDU, str
 	rows := []snmp.SnmpPDU{}
 	for len(rows) < limit {
 		packet, err := client.GetBulk([]string{cursor}, 0, uint32(min(16, limit-len(rows))))
-		if err != nil || packet == nil || packet.Error != snmp.NoError {
+		if err != nil || !validResponse(client, packet) {
 			return nil, "", errRead
 		}
 		if len(packet.Variables) == 0 {

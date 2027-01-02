@@ -121,7 +121,7 @@ function graph(data,interval,kind,customUnit,view = 'rate',speed = 0) {
   const paths = series.map((line,i) => seriesPaths(line,times,x,y,gap,i)).join('')
   const ticks = [0,.25,.5,.75,1].map(f => '<span>' + axisDate(start+f*span,hours) + '</span>')
   activeChart = {series,times,start,span,unit,step:data.step,x,gap,index:null}
-  const labels = traffic ? ['Empfang','Versand'] : [!kind && metric === 'loss' ? 'Paketverlust' : !kind ? 'Antwortzeit' : 'Messwert']
+  const labels = traffic ? ['Empfang','Versand'] : [!kind && metric === 'loss' ? 'Paketverlust' : kind === 'tcp' ? 'Verbindungszeit' : !kind || kind === 'dns' ? 'Antwortzeit' : 'Messwert']
   const rows = labels.map((label,i) => `<tr class="channel${i}"><th scope="row">${label}</th>
     ${['min','mean','max'].map(key => `<td>${format(series[i].summary?.[key],unit)}</td>`).join('')}</tr>`)
   return `<div class="historyLegend">

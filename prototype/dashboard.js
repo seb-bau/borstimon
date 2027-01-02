@@ -220,11 +220,13 @@ function reading(item) {
   if (item.kind === 'traffic') return '↓ ' + bandwidth(item.incoming) + '  ↑ ' + bandwidth(item.outgoing)
   if (item.kind === 'uptime') return duration(item.incoming)
   if (item.kind === 'ssh_service') return serviceStates[item.status] || '—'
+  if (item.network) return format(item.incoming,'ms')
   return format(item.incoming,webUnits[item.kind] || (resourceNames[item.kind] || linuxNames[item.kind] ? '%' : ''))
 }
 
-function protocol(item) {
-  return !item.kind ? 'ICMP' : webNames[item.kind] ? 'HTTPS' : linuxNames[item.kind] ? 'SSH' : 'SNMPv2c'
+function protocol(item,device) {
+  if (item.network) return item.kind === 'dns' ? 'DNS' : 'TCP'
+  return !item.kind ? 'ICMP' : webNames[item.kind] ? 'HTTPS' : linuxNames[item.kind] ? 'SSH' : device?.snmpVersion === '3' ? 'SNMPv3' : 'SNMPv2c'
 }
 
 function titled(title,sub) {
@@ -348,7 +350,7 @@ function sensorRow({device,item,status},detail = false) {
   const row = node('div','tableRow')
   const link = sensorLink(device,item)
   if (detail && selectedSensor(device) === item) row.classList.add('current')
-  link.append(titled(sensorTitle(item),detail ? protocol(item) + ' · alle ' + item.interval + ' s' : device.name + ' · ' + protocol(item)),
+  link.append(titled(sensorTitle(item),detail ? protocol(item,device) + ' · alle ' + item.interval + ' s' : device.name + ' · ' + protocol(item,device)),
     badge(status),node('span','value',reading(item)),miniChart(item))
   row.append(link,star(device,item))
   return row

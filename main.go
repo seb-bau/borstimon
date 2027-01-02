@@ -22,6 +22,20 @@ func main() {
 	}
 }
 
+func prepareDatabase(ctx context.Context, db *sql.DB, admin bool) error {
+	if admin {
+		var ready bool
+		if err := db.QueryRowContext(ctx, "SELECT to_regclass('accounts') IS NOT NULL AND to_regclass('sessions') IS NOT NULL").Scan(&ready); err != nil {
+			return err
+		}
+		if ready {
+			return nil
+		}
+	}
+	_, err := db.ExecContext(ctx, schema)
+	return err
+}
+
 func serve() error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -67,7 +81,7 @@ func serve() error {
 	defer db.Close()
 	db.SetMaxOpenConns(12)
 	db.SetMaxIdleConns(6)
-	if _, err := db.ExecContext(ctx, schema); err != nil {
+	if err := prepareDatabase(ctx, db, len(os.Args) > 1); err != nil {
 		return fmt.Errorf("Datenbank: %w", err)
 	}
 	if len(os.Args) > 1 {

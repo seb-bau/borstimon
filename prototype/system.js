@@ -134,7 +134,7 @@ function drawSystem(board) {
   const pair = node('div','systemPair')
   const engine = systemSection('Monitoring-Engine')
   engine.firstChild.append(textElement('small','Fehler seit Dienststart'))
-  const taskNames = {ping:'Ping',sensors:'SNMP, SSH und HTTPS',alerts:'Alarmauswertung',mail:'Benachrichtigungen',archive:'Archivierung'}
+  const taskNames = {ping:'Ping',sensors:'SNMP, SSH, HTTPS, TCP und DNS',alerts:'Alarmauswertung',mail:'Benachrichtigungen',archive:'Archivierung'}
   for (const [key,label] of Object.entries(taskNames)) {
     const task = tasks[key]
     const pending = task.late && data.uptime < 15
@@ -148,7 +148,7 @@ function drawSystem(board) {
   systemRow(queue,'Sensoren',stats.active + ' aktiv · ' + stats.paused + ' pausiert')
   systemRow(queue,'Laufende Messungen',String(stats.busy))
   systemRow(queue,'Letzter Ping',systemDate(stats.lastPing))
-  systemRow(queue,'Letzte Messung ohne Ping',systemDate(stats.lastSensor),'SNMP, SSH oder HTTPS')
+  systemRow(queue,'Letzte Messung ohne Ping',systemDate(stats.lastSensor),'SNMP, SSH, HTTPS, TCP oder DNS')
   systemRow(queue,'Offene Alarmauswertungen',String(stats.alerts))
   systemRow(queue,'Benachrichtigungen in der Warteschlange',String(stats.mails),stats.failed + ' fehlgeschlagen in 24 Stunden')
   pair.append(engine,queue)

@@ -64,6 +64,7 @@ function resourceStats(item) {
 
 function sensorTitle(item) {
   if (!item.kind) return 'Ping'
+  if (item.network) return item.label
   if (webNames[item.kind]) return webNames[item.kind] + ' · ' + item.target
   const kind = item.kind.replace(/^ssh_/,'')
   if (kind === 'service') return item.label
@@ -75,14 +76,15 @@ function sensorTitle(item) {
 
 function sensorPicker(device) {
   dialog('Sensor hinzufügen', `<div class="picker">
-    <button type="button" id="pickPing">Ping · ICMP</button>
+    <div class="basicChecks"><button type="button" id="pickPing">Ping · ICMP</button>
+      <button type="button" id="pickTCP">TCP-Port</button><button type="button" id="pickDNS">DNS-Abfrage</button></div>
     <div class="protocols"><div><h3>SSH · Linux</h3>
     ${Object.entries(linuxNames).map(([kind,name]) =>
       `<button type="button" data-linux="${kind}">${name}</button>`).join('')}
     <h3>HTTPS</h3>
     ${Object.entries(webNames).map(([kind,name]) =>
       `<button type="button" data-web="${kind}">${name}</button>`).join('')}
-    </div><div><h3>SNMPv2c</h3>
+    </div><div><h3>${device.port ? (device.snmpVersion === '3' ? 'SNMPv3' : 'SNMPv2c') : 'SNMP · v2c / v3'}</h3>
     ${Object.entries(resourceNames).map(([kind,name]) =>
       `<button type="button" data-resource="${kind}">${name}</button>`).join('')}
     <button type="button" id="pickPorts">Schnittstellen und Traffic</button>
@@ -100,6 +102,8 @@ function sensorPicker(device) {
     get('pickPing').textContent += ' (vorhanden)'
   }
   get('pickPing').onclick = () => pingDialog(device)
+  get('pickTCP').onclick = () => networkDialog(device,'tcp')
+  get('pickDNS').onclick = () => networkDialog(device,'dns')
   for (const button of modal.querySelectorAll('[data-resource]')) {
     button.onclick = () => withAccess(device, item => resourceDialog(item,button.dataset.resource))
   }
@@ -113,16 +117,57 @@ function withAccess(device, next) {
 }
 
 function accessFields(port) {
-  return `<label>UDP-Port<input type="number" name="port" min="1" max="65535" required value="${port || 161}"></label>
-    <label>Lese-Community<input type="password" name="community" required maxlength="255" autocomplete="off"></label>
-    <p>SNMPv2c überträgt die Community im Klartext. Verwende einen eigenen Lesezugang im Verwaltungsnetz.</p>`
+  return `<div class="alarmFields"><label>SNMP-Version<select name="version" id="snmpVersion">
+    <option value="3">SNMPv3</option><option value="2c">SNMPv2c</option></select></label>
+    <label>UDP-Port<input type="number" name="port" min="1" max="65535" required value="${port || 161}"></label></div>
+    <div id="snmpFields"></div>`
+}
+
+function accessEditor(version) {
+  const selector = get('snmpVersion')
+  selector.value = version || '3'
+  selector.onchange = () => {
+    const fields = get('snmpFields')
+    if (selector.value === '2c') {
+      fields.innerHTML = `<label>Lese-Community<input type="password" name="community" required maxlength="255" autocomplete="off"></label>
+        <p>SNMPv2c überträgt die Community im Klartext. Verwende einen eigenen Lesezugang im Verwaltungsnetz.</p>`
+      return
+    }
+    fields.innerHTML = `<div class="alarmFields">
+      <label>Benutzername<input name="user" autocomplete="off" maxlength="32" required></label>
+      <label>Kontext (optional)<input name="context" autocomplete="off" maxlength="32"></label>
+      <label>Authentifizierung<select name="auth"><option value="SHA256">SHA-256</option>
+        <option value="SHA384">SHA-384</option><option value="SHA512">SHA-512</option>
+        <option value="SHA224">SHA-224</option><option value="SHA">SHA-1</option></select></label>
+      <label>Passwort für Anmeldung<input type="password" name="authPassword" required maxlength="255" autocomplete="new-password"></label>
+      <label>Verschlüsselung<select name="privacy" id="snmpPrivacy"><option value="AES">AES-128</option>
+        <option value="AES192">AES-192</option><option value="AES256">AES-256</option><option value="none">Keine</option></select></label>
+      <label>Passwort für Verschlüsselung<input name="privacyPassword" type="password" required maxlength="255" autocomplete="new-password"></label>
+      </div><small id="snmpMode"></small>`
+    const privacy = get('snmpPrivacy')
+    privacy.onchange = () => {
+      const field = privacy.form.elements.privacyPassword
+      field.disabled = field.parentElement.hidden = privacy.value === 'none'
+      get('snmpMode').textContent = field.disabled ? 'authNoPriv · Die Messwerte werden unverschlüsselt übertragen.' : 'authPriv · Beide Passwörter müssen mindestens 8 Byte lang sein.'
+    }
+    privacy.onchange()
+  }
+  selector.onchange()
+}
+
+function snmpValues(fields) {
+  const version = fields.get('version')
+  const settings = {version,port:Number(fields.get('port'))}
+  const keys = version === '3' ? ['user','context','auth','authPassword','privacy','privacyPassword'] : ['community']
+  for (const key of keys) if (fields.has(key)) settings[key] = fields.get(key)
+  return settings
 }
 
 function groupCredentials(group, after) {
   const members = devices.filter(item => item.group === group)
   const inherited = members.filter(item => !item.ownAccess)
   const port = members[0].groupPort
-  dialog('SNMPv2c · Gruppe ' + group, `
+  dialog('SNMP · Gruppe ' + group, `
     <p>Der Zugang gilt für ${inherited.length} von ${members.length} Geräten und für neue Gruppenmitglieder.
     Eigene Gerätezugänge bleiben erhalten.</p>
     <label>Zugang testen an<select name="member" id="member"></select></label>
@@ -130,7 +175,8 @@ function groupCredentials(group, after) {
     <div class="actions"><button class="primary">Prüfen und für Gruppe speichern</button>
     ${port ? '<button id="clearGroup" type="button">Gruppenzugang entfernen</button>' : ''}</div>`,
     fields => action('/' + fields.get('member') + '/group-snmp', 'PUT',
-      {port:Number(fields.get('port')), community:fields.get('community')}, () => after?.(Number(fields.get('port')))))
+      snmpValues(fields), () => after?.(Number(fields.get('port')),fields.get('version'))))
+  accessEditor(members[0].groupVersion)
   for (const item of members) get('member').append(new Option(item.name + ' · ' + item.address,item.id))
   get('member').value = (inherited.find(item => item.id === selected) || inherited[0] || members[0]).id
   if (port) get('clearGroup').onclick = () => {
@@ -140,21 +186,22 @@ function groupCredentials(group, after) {
 
 function credentials(device, next) {
   const path = '/' + device.id + '/snmp'
-  dialog('SNMPv2c · ' + device.name, `
+  dialog('SNMP · ' + device.name, `
     <p id="accessInfo"></p>${accessFields(device.port)}
     <div class="actions"><button class="primary">Prüfen und für Gerät speichern</button>
     ${device.ownAccess ? `<button type="button" id="inherit">${device.groupPort ? 'Von Gruppe erben' : 'Zugang entfernen'}</button>` : ''}
     <button type="button" id="manageGroup">Gruppenzugang bearbeiten</button></div>`, fields => {
     const port = Number(fields.get('port'))
-    action(path, 'PUT', {port, community:fields.get('community')}, () => {
-      if (next) next({...device, port, ownAccess:true})
+    action(path, 'PUT', snmpValues(fields), () => {
+      if (next) next({...device, port, ownAccess:true,snmpVersion:fields.get('version')})
     })
   })
+  accessEditor(device.snmpVersion)
   get('accessInfo').textContent = device.ownAccess ? 'Dieses Gerät verwendet einen eigenen Zugang.'
     : device.groupPort ? 'Geerbt von „' + device.group + '“. Speichern überschreibt den Zugang für dieses Gerät.'
     : 'Speichere einen eigenen Zugang oder richte ihn für die Gruppe ein.'
-  get('manageGroup').onclick = () => groupCredentials(device.group, port => {
-    if (next) next({...device, port, groupPort:port})
+  get('manageGroup').onclick = () => groupCredentials(device.group, (port,version) => {
+    if (next) next({...device, port, groupPort:port,snmpVersion:version,groupVersion:version})
   })
   if (device.ownAccess) get('inherit').onclick = () => {
     if (confirm(device.groupPort ? 'Eigenen Zugang löschen und den Gruppenzugang übernehmen?' : 'Eigenen Zugang entfernen?')) action(path,'DELETE')
@@ -364,7 +411,7 @@ function renderSensor(device, item, data) {
   const views = {rate:'Traffic',usage:'Auslastung',errors:'Fehler',discards:'Verworfen'}
   const view = traffic ? trafficView : 'rate'
   const uptimeHours = item.kind === 'uptime' && data.points.some(point => point.max?.incoming >= 3600)
-  const unit = webUnits[item.kind] || (item.kind === 'uptime' ? (uptimeHours ? 'h' : 's') : resourceNames[item.kind] || linuxNames[item.kind] ? '%' : {usage:'%',errors:'Fehler/s',discards:'Pakete/s'}[view])
+  const unit = item.network ? 'ms' : webUnits[item.kind] || (item.kind === 'uptime' ? (uptimeHours ? 'h' : 's') : resourceNames[item.kind] || linuxNames[item.kind] ? '%' : {usage:'%',errors:'Fehler/s',discards:'Pakete/s'}[view])
   const channels = row => {
     if (uptimeHours) return [row.incoming == null ? null : row.incoming / 3600, null]
     if (view === 'errors') return [row.inErrors,row.outErrors]
@@ -381,8 +428,8 @@ function renderSensor(device, item, data) {
     ${view === 'rate' ? `<div><span>Gesamt</span><strong>${bandwidth(total)}</strong></div>` : ''}
     <div><span>Port</span><strong>${portState}</strong></div>
     <div><span>Geschwindigkeit</span><strong>${bandwidth(item.speed || null)}</strong></div>`
-    : webNames[item.kind] ? '' : resourceStats(item)
-  get('detail').innerHTML = `<div class="row"><div><small>${webNames[item.kind] ? 'HTTPS' : linuxNames[item.kind] ? 'SSH' : 'SNMPv2c'} · alle ${item.interval} s</small>
+    : item.network || webNames[item.kind] ? '' : resourceStats(item)
+  get('detail').innerHTML = `<div class="row"><div><small>${protocol(item,device)} · alle ${item.interval} s</small>
     <h2><span id="sensorTitle"></span><span class="badge ${status}">${states[status]}</span></h2></div>
     ${rangeButtons()}</div>
     <div class="legend">${stats}</div><p id="problem"></p>
@@ -394,6 +441,7 @@ function renderSensor(device, item, data) {
     <button id="now" ${item.paused || item.scheduledOff || item.busy ? 'disabled' : ''}>${item.busy ? 'Misst …' : 'Jetzt prüfen'}</button>
     <button id="pause">${item.paused ? 'Fortsetzen' : 'Pausieren'}</button>
     <button id="remove">Sensor löschen</button></div>`
+  if (item.network) renderNetworkStats(item)
   if (webNames[item.kind]) renderWebStats(item)
   get('sensorTitle').textContent = sensorTitle(item)
   get('problem').textContent = item.problem || (traffic && !item.paused && item.incoming == null ? 'Die Datenrate erscheint nach zwei gültigen Messungen.' : '')
@@ -407,6 +455,7 @@ function renderSensor(device, item, data) {
     }
   })
   get('edit').onclick = () => {
+    if (item.network) return networkDialog(device,item.kind,item)
     if (webNames[item.kind]) return webDialog(device,item.kind,item)
     dialog(sensorTitle(item), intervalSelect + '<div class="actions"><button class="primary">Speichern</button></div>',
       fields => action(path,'PUT',{interval:Number(fields.get('interval')),paused:item.paused}))

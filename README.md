@@ -2,7 +2,7 @@
 
 # BorstiMon
 
-BorstiMon überwacht Geräte per Ping, SNMPv2c, SSH und HTTPS. Wähle am Gerät Zertifikate, Webseiten, systemd-Dienste, CPU, RAM, Festplatten, Betriebszeit, Schnittstellen oder einzelne numerische Messwerte aus. Die deutsche Oberfläche erstellt für jeden Sensor einen Graphen und speichert die Historie in PostgreSQL.
+BorstiMon überwacht Geräte per Ping, SNMPv2c, SNMPv3, SSH, HTTPS, TCP und DNS. Wähle am Gerät Zertifikate, Webseiten, systemd-Dienste, CPU, RAM, Festplatten, Betriebszeit, Schnittstellen oder einzelne numerische Messwerte aus. Die deutsche Oberfläche erstellt für jeden Sensor einen Graphen und speichert die Historie in PostgreSQL.
 
 ## Auf Ubuntu Server 24.04 oder 26.04 LTS installieren
 
@@ -109,7 +109,7 @@ Die gespeicherte Auflösung richtet sich nach dem Alter der Messwerte.
 
 Für die Ansichten bis einschließlich 7 Tage fasst BorstiMon die Einzelmessungen zur Anzeige wie bisher über 5 Sekunden, 5 Minuten oder 30 Minuten zusammen. Die Ansichten für 30 Tage, 1 Jahr und 5 Jahre verwenden durchgehend 5 Minuten, 1 Stunde und 1 Tag. Zeitabschnitte beginnen an festen UTC-Grenzen. Der erste angezeigte Langzeitabschnitt beginnt an der vorherigen Intervallgrenze. Jahreszeiträume berücksichtigen Schalttage.
 
-BorstiMon verdichtet die numerischen Graphenwerte für Ping, SNMP, SSH und HTTPS getrennt nach Sensor und Kanal. Beim Ping kommen die Extremwerte aus den einzelnen Paketlaufzeiten. Der Mittelwert gewichtet jede erfolgreiche Ping-Messung gleich. Paketverlust wird unabhängig davon berechnet. Für Traffic bleiben Empfang, Versand, Fehler und verworfene Pakete getrennt. Nur vorhandene Werte zählen zum Durchschnitt. Eine fehlende Messung zählt also nicht als null. Textliche Fehlerdetails und Antwortinhalte gehören nicht zum Langzeitarchiv. Für das Alarmprotokoll gelten weiterhin 30 Tage.
+BorstiMon verdichtet die numerischen Graphenwerte für Ping, SNMP, SSH, HTTPS, TCP und DNS getrennt nach Sensor und Kanal. Beim Ping kommen die Extremwerte aus den einzelnen Paketlaufzeiten. Der Mittelwert gewichtet jede erfolgreiche Ping-Messung gleich. Paketverlust wird unabhängig davon berechnet. Für Traffic bleiben Empfang, Versand, Fehler und verworfene Pakete getrennt. Nur vorhandene Werte zählen zum Durchschnitt. Eine fehlende Messung zählt also nicht als null. Textliche Fehlerdetails und Antwortinhalte gehören nicht zum Langzeitarchiv. Für das Alarmprotokoll gelten weiterhin 30 Tage.
 
 ### Betrieb und Updates
 
@@ -189,6 +189,7 @@ Wähle beim Anlegen eines Geräts direkt eine Vorlage oder öffne **Vorlagen** a
 
 - SNMP nutzt den wirksamen Zugang des Zielgeräts. Schnittstellen und Speicher werden über den exakten Namen am Ziel neu zugeordnet. Bei der allgemeinen RAM-Vorlage muss genau ein RAM-Eintrag vorhanden sein. Fehlende oder mehrdeutige Ziele erscheinen als Hinweis. Prüfe den Zugang und wende die Vorlage bei Bedarf erneut an.
 - SSH übernimmt Dienstnamen und Einhängepunkte wörtlich. Ohne bestätigten Hostschlüssel für den wirksamen Zugang starten die Sensoren pausiert. Prüfe den Schlüssel am Gerät und setze die Sensoren danach fort. Ob der Dienst oder das Laufwerk vorhanden ist, zeigt die erste Messung.
+- TCP und DNS verwenden die Adresse des Zielgeräts. Die Vorlage übernimmt Port und bei DNS auch Abfragenamen, Eintragstyp und eine eventuell erwartete IP-Adresse.
 - HTTPS übernimmt standardmäßig die Zieladresse. Explizit abweichende virtuelle Hostnamen bleiben erhalten.
 
 Eine Vorlage ergänzt nur fehlende Sensoren. Bestehende Intervalle, Pausen und Messwerte bleiben erhalten. Änderungen an Vorlagen betreffen künftige Anwendungen. Das Löschen einer Vorlage entfernt keine Sensoren. Geräte werden vor dem Anwenden gespeichert. Halte den Dialog bis zum Abschluss offen. **Anhalten** beendet die Verarbeitung nach den laufenden Geräten. Bereits angelegte Geräte und Sensoren bleiben gespeichert. Du kannst dieselbe Vorlage anschließend erneut anwenden.
@@ -249,7 +250,7 @@ Die globale Regel **Sensorstatus** ist bei der ersten Einrichtung aktiv. Sie erf
 
 Je Messgröße gilt zuerst die Geräteeinstellung, dann die Regel der Gerätegruppe und schließlich die globale Regel. Neue Geräte erben die Regeln automatisch. Eine ausgeschaltete eigene Regel unterdrückt die geerbte Regel. **Wieder erben** entfernt die Ausnahme. Einstellungen für andere Messgrößen bleiben erhalten. Eine Änderung wird bei der nächsten Auswertung wirksam.
 
-CPU-, RAM- und Festplattenregeln gelten für SSH und SNMP. Weitere Messgrößen sind Ping-Latenz und Paketverlust, Empfang und Versand in Mbit/s, Betriebszeit in Sekunden, OID-Rohwerte, HTTPS-Antwortzeit und Zertifikatsrestlaufzeit. Die Regel für den Sensorstatus arbeitet unabhängig von numerischen Regeln. Bei mehreren OID-Sensoren eines Geräts gilt dieselbe Rohwertregel für alle.
+CPU-, RAM- und Festplattenregeln gelten für SSH und SNMP. Weitere Messgrößen sind Ping-Latenz und Paketverlust, Empfang und Versand in Mbit/s, Betriebszeit in Sekunden, OID-Rohwerte, TCP-Verbindungszeit, DNS- und HTTPS-Antwortzeit sowie Zertifikatsrestlaufzeit. Die Regel für den Sensorstatus arbeitet unabhängig von numerischen Regeln. Bei mehreren OID-Sensoren eines Geräts gilt dieselbe Rohwertregel für alle.
 
 Ohne Erinnerungen und Eskalationsstufen meldet BorstiMon nur Zustandswechsel. Die eingestellte Anzahl von Messungen gilt für den ersten Alarm. Wechsel zwischen Warnung und kritisch sowie die Rückkehr zum Normalzustand werden direkt erfasst. Eine fehlende Zahl erzeugt keine falsche Entwarnung. Messungen und ausstehende Benachrichtigungen werden in PostgreSQL gespeichert.
 
@@ -294,6 +295,24 @@ Speichere die Einstellungen und verwende **Testmail senden**. Die Testmail geht 
 
 Unter **Alarme → Benachrichtigungen → Wartung** kannst du ein einmaliges Fenster für alle Geräte, eine Gruppe oder ein Gerät planen. Beginn und Ende werden in der lokalen Zeitzone des Browsers eingegeben. Während der Wartung laufen Messungen und Graphen weiter. BorstiMon unterdrückt die Alarmauswertung und den automatischen Versand im betroffenen Bereich. Bereits aktive Alarme bleiben sichtbar. Nach dem Ende zählt die nächste reguläre Messung. Bei überlappenden Fenstern endet die Unterdrückung erst mit dem letzten Fenster.
 
+## TCP-Port und DNS überwachen
+
+Wähle am Gerät **Sensor hinzufügen → TCP-Port** oder **DNS-Abfrage**. Du brauchst dafür keinen SNMP- oder SSH-Zugang. **Jetzt testen** zeigt eine einzelne Probe ohne Speicherung. Mit **Sensor hinzufügen** startet die regelmäßige Messung, auch wenn der Dienst gerade nicht erreichbar ist.
+
+### TCP-Port
+
+Gib den Port des Dienstes ein, etwa 22 für SSH oder 443 für HTTPS. BorstiMon öffnet eine TCP-Verbindung zum Gerät, misst die Zeit bis zum Verbindungsaufbau in Millisekunden und schließt die Verbindung ohne Anwendungsdaten. Ein offener Port bestätigt nur den Verbindungsaufbau. Für die Prüfung einer Webseite oder eines Zertifikats gibt es eigene HTTPS-Sensoren.
+
+### DNS-Abfrage
+
+1. Wähle den DNS-Server als Gerät. Gib im Sensor den abzufragenden Namen ein, zum Beispiel `intranet.example.org`.
+2. Wähle **A · IPv4** oder **AAAA · IPv6** und den Port des DNS-Servers. Die Vorgabe ist 53.
+3. Trage bei Bedarf eine erwartete IP-Adresse ein. Bei mehreren Antworten genügt ein Treffer. Ohne Vorgabe muss der Server mindestens eine passende Adresse liefern.
+
+BorstiMon fragt den Namen direkt beim ausgewählten Server per UDP ab. Bei einer gekürzten Antwort prüft es erneut über TCP. Es berücksichtigt CNAME-Verweise innerhalb der Antwort und zeigt bis zu acht zurückgegebene Adressen an. Für den Vergleich mit der erwarteten Adresse zählt die gesamte Antwort. Ein unbekannter Name, eine fehlende oder abweichende Adresse und Serverfehler lösen einen Sensorfehler aus.
+
+Beide Prüfungen haben ein Zeitlimit von fünf Sekunden. Der Graph zeigt die Verbindungs- oder Antwortzeit. Unter **Alarme → Benachrichtigungen → Alarmregeln** kannst du zusätzlich Schwellwerte in Millisekunden festlegen. Pro Gerät gilt eine Regel je Messgröße für alle zugehörigen Sensoren. Den Port und bei DNS auch Namen und Eintragstyp legst du beim Erstellen fest. Für ein anderes Messziel lege einen neuen Sensor an, damit die Historie getrennt bleibt. Intervall und erwartete IP-Adresse kannst du nachträglich ändern.
+
 ## HTTPS überwachen
 
 1. Lege ein Gerät mit der IP-Adresse oder dem DNS-Namen des Servers an. Wähle **Sensor hinzufügen → HTTPS → Zertifikat** oder **Inhaltsprüfung**.
@@ -334,11 +353,21 @@ Pfad und Suchtext sind für Nutzer der Oberfläche und der API sichtbar. Trage d
 
 Verwende einen eigenen, unprivilegierten Monitoring-Benutzer mit Zugriff auf die benötigten Lesebefehle. BorstiMon führt nur fest vorgegebene Befehle ohne `sudo` aus. Für CPU und RAM werden `head`, `sleep` und `cat` benötigt. Der SSH-Server muss die Ausführung dieser Befehle erlauben. Für systemd-Dienste muss der systemweite Dienstmanager erreichbar sein.
 
+## SNMPv3 und SNMPv2c einrichten
+
+Wähle am Gerät **… → SNMP einrichten** oder öffne die Einstellungen einer Gruppe. Ein neuer Zugang verwendet zunächst SNMPv3 mit SHA-256 und AES-128. Bestehende SNMPv2c-Zugänge bleiben beim Update erhalten. Ein Wechsel der Version gilt für alle SNMP-Sensoren, den Browser, die Ressourcen- und Schnittstellenerkennung sowie die Anwendung von Vorlagen am jeweiligen Gerät.
+
+- **SNMPv3** benötigt einen Benutzer mit Leserechten und ein Authentifizierungspasswort. Wähle passend zum Gerät SHA-1, SHA-224, SHA-256, SHA-384 oder SHA-512. Für `authPriv` wähle AES-128, AES-192 oder AES-256 und gib das Verschlüsselungspasswort ein. Beide Passwörter müssen jeweils 8 bis 255 Byte lang sein. Für `authNoPriv` wähle **Keine** unter **Verschlüsselung**. Dann sind die Messwerte unverschlüsselt. Ein Zugang ohne Authentifizierung wird bei v3 nicht angeboten.
+- **Kontext** bleibt normalerweise leer. Benutzername und Kontext dürfen jeweils bis zu 32 Byte lang sein.
+- **SNMPv2c** verwendet die Lese-Community. BorstiMon wechselt bei einem fehlgeschlagenen v3-Zugang nicht automatisch zu v2c.
+
+BorstiMon prüft den Zugang mit einer Abfrage von `sysUpTime.0`. Erst bei erfolgreicher Abfrage ersetzt es den bisherigen Zugang. Die Zugangsdaten sind verschlüsselt gespeichert und werden beim Bearbeiten nicht angezeigt. Gib sie zur Änderung vollständig neu ein.
+
 ## SNMP-Zugang der Gruppe verwenden
 
 1. Lege ein Gerät an und trage einen Gruppennamen ein. Bei weiteren Geräten kannst du die Gruppe aus der Liste wählen.
 2. Klicke im Gerätebaum neben der Gruppe auf **… → SNMP einrichten**. Wähle das Gerät, an dem BorstiMon den Zugang testen soll.
-3. Trage UDP-Port (standardmäßig 161) und Lese-Community ein. Wähle **Prüfen und für Gruppe speichern**. BorstiMon prüft nur das ausgewählte Gerät.
+3. Wähle die SNMP-Version und trage den UDP-Port (standardmäßig 161) sowie die Zugangsdaten ein. Wähle **Prüfen und für Gruppe speichern**. BorstiMon prüft nur das ausgewählte Gerät.
 4. Geräte ohne eigenen Zugang übernehmen die Einstellungen sofort. Das gilt auch für neue Geräte mit genau demselben Gruppennamen. **SNMP · Geerbt** zeigt dir am Gerät, woher der Zugang stammt.
 
 Ein eigener Zugang hat Vorrang. Beim Update bleiben bestehende Gerätezugänge erhalten. Mit **SNMP · Eigener Zugang → Von Gruppe erben** löschst du die Ausnahme. Sensoren und Historie bleiben dabei erhalten. Bei einem Wechsel des Zugangs beginnt die Berechnung der Datenraten mit einem neuen Zählerstand.
@@ -363,7 +392,7 @@ Die Standardwerte stammen aus der HOST-RESOURCES-MIB, die Ersatzwerte für CPU u
 ## Schnittstellen überwachen
 
 1. Lege den Switch, Router oder Server über **Gerät hinzufügen** an.
-2. Wähle **Sensor hinzufügen → SNMPv2c · Schnittstellen und Traffic**. Fehlt der Zugang, fragt BorstiMon nach Lese-Community und UDP-Port. **Prüfen und für Gerät speichern** testet den Zugang.
+2. Wähle **Sensor hinzufügen → Schnittstellen und Traffic**. Fehlt der Zugang, fragt BorstiMon nach SNMP-Version, UDP-Port und Zugangsdaten. **Prüfen und für Gerät speichern** testet den Zugang.
 3. Filtere die erkannten Schnittstellen nach Portname oder Beschreibung. Wähle einzelne Ports oder **Aktive auswählen**. Bereits angelegte Sensoren sind markiert.
 4. Übernimm das Intervall und bestätige die Auswahl. Pro Port wird ein Sensor angelegt. Klicke auf eine Sensorzeile, um die Kurven für Empfang und Versand zu öffnen.
 
@@ -379,15 +408,15 @@ Die erste Abfrage liefert den Zählerstand. Die zweite folgt nach etwa drei Seku
 
 ## Zugang und Sicherung
 
-SNMPv2c überträgt die Community unverschlüsselt. Verwende für jede Gruppe oder jedes Gerät einen Lesezugang im geschützten Verwaltungsnetz und beschränke ihn am Ziel auf die IP-Adresse von BorstiMon und die benötigten OIDs. BorstiMon verwendet nur Leseoperationen. Vergib Administratorrechte nur an vertrauenswürdige Personen. Wer Geräte anlegen kann, kann die Gruppe wählen und damit SNMP-Anfragen mit ihrer Community an ein neues Ziel auslösen.
+SNMPv2c überträgt die Community unverschlüsselt. Verwende für jede Gruppe oder jedes Gerät einen Lesezugang im geschützten Verwaltungsnetz und beschränke ihn am Ziel auf die IP-Adresse von BorstiMon und die benötigten OIDs. BorstiMon verwendet nur Leseoperationen. Vergib Administratorrechte nur an vertrauenswürdige Personen. Wer Geräte anlegen kann, kann die Gruppe wählen und damit SNMP-Anfragen mit dem Gruppenzugang an ein neues Ziel auslösen.
 
-Bei systemd liegt der Schlüssel für die verschlüsselten Communities, SSH-Anmeldedaten und SMTP-Passwörter unter `/var/lib/borstimon/snmp.key`. Sichere ihn getrennt von der Datenbank. Beim Wiederherstellen müssen diese Datei und die Datenbank zusammenpassen. Ohne den Schlüssel musst du die Zugangsdaten erneut eingeben. Wer Administratorrechte hat, kann auch Hostschlüssel für neue Gruppengeräte bestätigen und damit Anmeldungen am gewählten Ziel auslösen. Im Entwicklungsbetrieb verwendet BorstiMon `.borstimon/snmp.key` im Arbeitsverzeichnis, sofern `STATE_DIRECTORY` nicht gesetzt ist.
+Bei systemd liegt der Schlüssel für die verschlüsselten SNMP-Zugänge, SSH-Anmeldedaten und SMTP-Passwörter unter `/var/lib/borstimon/snmp.key`. Sichere ihn getrennt von der Datenbank. Beim Wiederherstellen müssen diese Datei und die Datenbank zusammenpassen. Ohne den Schlüssel musst du die Zugangsdaten erneut eingeben. Wer Administratorrechte hat, kann auch Hostschlüssel für neue Gruppengeräte bestätigen und damit Anmeldungen am gewählten Ziel auslösen. Im Entwicklungsbetrieb verwendet BorstiMon `.borstimon/snmp.key` im Arbeitsverzeichnis, sofern `STATE_DIRECTORY` nicht gesetzt ist.
 
 ## Systemverwaltung und Selbstüberwachung
 
 Unter **System** sehen Administratoren die laufende Version, Dienstlaufzeit, CPU- und RAM-Auslastung des Linux-Servers sowie die Größe der PostgreSQL-Datenbank. Builds mit Git-Metadaten zeigen die Kurzkennung des Commits. Die beiden Kurven verwenden Messungen aus `/proc` im Abstand von fünf Sekunden. Der Dienst behält bis zu fünf Minuten im Arbeitsspeicher. Nach einem Neustart beginnen die Kurven neu.
 
-**Monitoring-Engine** zeigt die Lebenszeichen von Ping-Planung, SNMP/SSH/HTTPS-Planung, Alarmauswertung, Benachrichtigungen und Archivierung. Die Fehlerzähler gelten seit dem Dienststart und betreffen die internen Aufgaben. Sensoralarme bleiben unter **Alarme**. Unter **Wartende Messungen** stehen fällige, noch nicht gestartete Sensoren. Ab 30 Sekunden Rückstand wird die Wartezeit farblich hervorgehoben. Der Versand zeigt wartende Nachrichten und endgültig fehlgeschlagene Nachrichten der letzten 24 Stunden. Ein Ausfall des gesamten Servers erfordert eine unabhängige Überwachung von außen.
+**Monitoring-Engine** zeigt die Lebenszeichen von Ping-Planung, Planung der SNMP-, SSH-, HTTPS-, TCP- und DNS-Sensoren, Alarmauswertung, Benachrichtigungen und Archivierung. Die Fehlerzähler gelten seit dem Dienststart und betreffen die internen Aufgaben. Sensoralarme bleiben unter **Alarme**. Unter **Wartende Messungen** stehen fällige, noch nicht gestartete Sensoren. Ab 30 Sekunden Rückstand wird die Wartezeit farblich hervorgehoben. Der Versand zeigt wartende Nachrichten und endgültig fehlgeschlagene Nachrichten der letzten 24 Stunden. Ein Ausfall des gesamten Servers erfordert eine unabhängige Überwachung von außen.
 
 ### Datensicherung einrichten
 

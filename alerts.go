@@ -88,7 +88,7 @@ type alertState struct {
 
 var alertUnits = map[string]string{
 	"status": "", "latency": "ms", "loss": "%", "cpu": "%", "ram": "%", "disk": "%",
-	"content": "ms", "certificate": "Tage", "uptime": "s", "oid": "", "incoming": "Mbit/s", "outgoing": "Mbit/s",
+	"tcp": "ms", "dns": "ms", "content": "ms", "certificate": "Tage", "uptime": "s", "oid": "", "incoming": "Mbit/s", "outgoing": "Mbit/s",
 }
 
 func (p alertPoint) metrics() map[string]*float64 {
@@ -222,7 +222,7 @@ SELECT coalesce(b.sensor_id,-b.ping_id),d.id,d.group_name,d.name,coalesce(s.kind
  JOIN devices d ON d.id=coalesce(p.device_id,s.device_id) ORDER BY b.id`
 
 func (p alertPoint) title(metric string) string {
-	labels := map[string]string{"status": "Status", "cpu": "CPU", "ram": "RAM", "disk": "Festplatte", "latency": "Antwortzeit", "loss": "Paketverlust", "content": "HTTPS-Antwortzeit", "certificate": "Restlaufzeit", "incoming": "Empfang", "outgoing": "Versand", "oid": "OID", "uptime": "Betriebszeit"}
+	labels := map[string]string{"status": "Status", "cpu": "CPU", "ram": "RAM", "disk": "Festplatte", "latency": "Antwortzeit", "loss": "Paketverlust", "tcp": "TCP-Verbindungszeit", "dns": "DNS-Antwortzeit", "content": "HTTPS-Antwortzeit", "certificate": "Restlaufzeit", "incoming": "Empfang", "outgoing": "Versand", "oid": "OID", "uptime": "Betriebszeit"}
 	return fmt.Sprintf("%s / %s · %s · %s", p.group, p.name, p.label, labels[metric])
 }
 
