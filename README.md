@@ -6,21 +6,24 @@ BorstiMon überwacht Geräte per Ping, SNMPv2c, SSH und HTTPS. Wähle am Gerät 
 
 ## Auf Ubuntu Server 24.04 oder 26.04 LTS installieren
 
-Der Build benötigt Go ab 1.26 für die SSH-Bibliothek. Bei einem älteren Go ab 1.21 lädt `GOTOOLCHAIN=auto` die benötigte Toolchain über den Go-Modulproxy nach. Je nach Sensor benötigt BorstiMon einen lesbaren SNMPv2c-Dienst, einen SSH-Zugang oder einen erreichbaren HTTPS-Endpunkt.
-
-Die folgenden Befehle setzen eine lokale PostgreSQL-Standardinstallation mit Peer-Anmeldung und ein ausgechecktes Repository voraus. Führe sie im Projektverzeichnis aus. Für den Build muss der Go-Modulproxy erreichbar sein.
+Für eine neue Installation auf Ubuntu Server mit systemd und lokaler PostgreSQL-Standardinstallation benötigst du ein Konto mit sudo-Rechten. Wenn Git schon installiert ist, reichen die letzten drei Befehle.
 
 ```bash
-sudo apt update
-sudo apt install golang-go postgresql postgresql-client iputils-ping iproute2 curl ca-certificates
-GOTOOLCHAIN=auto go build -o borstimon .
-sudo sh deploy/install.sh
+sudo apt-get update
+sudo apt-get install -y git ca-certificates
+git clone https://github.com/seb-bau/borstimon.git
+cd borstimon
+sh deploy/install.sh
 ```
 
-Der Installer legt bei Bedarf den Systembenutzer, die PostgreSQL-Rolle und die Datenbank `borstimon` an. Verwende diese Namen ausschließlich für BorstiMon. Das Skript installiert die Binärdatei unter `/usr/local/bin`, die Oberfläche unter `/usr/share/borstimon` und die Unit unter `/etc/systemd/system`. Es aktiviert den Autostart und prüft die lokale API. Die Anwendung legt ihre Tabellen beim ersten Start an. Für Updates den Build und die Installation erneut ausführen.
+Der Installer richtet die Ubuntu-Pakete, das Dienstkonto `borstimon`, die gleichnamige Datenbank und PostgreSQL-Rolle mit Peer-Anmeldung sowie das separate Baukonto `borstimon-build` ein. Verwende diese Namen ausschließlich für BorstiMon. Beim ersten Start prüft er den lokalen Ping, die API und die Oberfläche. Im Terminal kannst du anschließend den ersten Administrator anlegen. Mit Enter überspringst du diesen Schritt. Es gibt kein Standardpasswort.
 
-**Zugriff**  
-Lege nach der ersten Installation oder beim ersten Update mit Anmeldung ein Administratorkonto an. Wähle einen eigenen Namen und ein Passwort mit mindestens 12 Zeichen.
+Das Programm liegt unter `/usr/local/bin/borstimon`, die Webdateien unter `/usr/share/borstimon` und die systemd-Units unter `/etc/systemd/system`. Go ab 1.21 lädt die im Projekt benötigte Toolchain über `GOTOOLCHAIN=auto` nach. Dafür und für die Module braucht das Baukonto Netzwerkzugriff. Wenn die Pakete bereits installiert sind, überspringt `sh deploy/install.sh --no-packages` die Paketverwaltung.
+
+**Bestehende Installation** Aktualisiere einmalig den vertrauenswürdigen Checkout auf den gewünschten Stand und führe darin `sh deploy/install.sh` aus. Das richtet auch `borstimonctl` und den optionalen Timer ein. Eine vollständige Standardinstallation wird vor dem Programmwechsel gesichert. Eigene systemd-Erweiterungen bleiben erhalten. Installationen mit eigener Datenbankverbindung, externen Umgebungsdateien oder abweichendem Dienstkonto brauchen eine individuell geplante Aktualisierung. Der Assistent bricht bei erkannten Abweichungen ab.
+
+**Zugriff**
+Falls du das Administratorkonto übersprungen hast, kannst du es nachträglich anlegen. Wähle einen eigenen Namen und ein Passwort mit mindestens 12 Zeichen.
 
 ```sh
 sudo -u borstimon /usr/local/bin/borstimon admin meinname
@@ -35,6 +38,41 @@ Die Anwendung lauscht ausschließlich auf [127.0.0.1:8787](http://127.0.0.1:8787
 ```bash
 ssh -N -L 8787:127.0.0.1:8787 benutzer@server
 ```
+
+## Updates und Rollback
+
+Die Versionsverwaltung liegt unter `/usr/local/sbin/borstimonctl`. Die Systemseite zeigt bei einem Git-Build die ersten zwölf Zeichen der installierten Commit-ID. Alle Wartungsbefehle laufen lokal mit sudo.
+
+| Befehl | Wirkung |
+| --- | --- |
+| `sudo borstimonctl status` | Installierte Version, letzter Wiederherstellungspunkt und Status des Timers |
+| `sudo borstimonctl check` | Stand des öffentlichen GitHub-Branches `main` abrufen und vergleichen |
+| `sudo borstimonctl update` | Neuen Stand bauen, sichern, einspielen und prüfen |
+| `sudo borstimonctl auto on` | Tägliche Aktualisierung aktivieren |
+| `sudo borstimonctl auto off` | Tägliche Aktualisierung deaktivieren |
+| `sudo borstimonctl rollback` | Nach Bestätigung zum letzten Wiederherstellungspunkt zurückkehren |
+| `sudo borstimonctl recover` | Eine unterbrochene Wartung anhand der lokalen Zustandsdateien zurücksetzen |
+
+Die Automatik ist bei der Installation aus. Nach Aktivierung startet der systemd-Timer täglich zwischen 04:00 und 04:15 Uhr Serverzeit. Ein ausgeschalteter Server holt diesen Termin nicht nach. Bei gestopptem Monitoring-Dienst überspringt die Automatik den Lauf. Protokoll und nächsten Termin findest du mit `sudo journalctl -u borstimon-update.service` und `systemctl list-timers borstimon-update.timer`.
+
+**Quelle und Vertrauensgrenze** Der Updater verwendet `https://github.com/seb-bau/borstimon.git` und übernimmt neue Commits auf `main` einschließlich Änderungen zwischen veröffentlichten Versionen. Bei bekannter Commit-ID muss der aktuelle Stand in der Historie der neuen Version enthalten sein. Der Build erfolgt über das separate Baukonto. Der Dienst übernimmt das daraus erzeugte Programm und die in `deploy/web-files` aufgeführten Webdateien. Der Updater führt keine nachgeladenen Installationsskripte als Root aus. Änderungen am Wartungsprogramm, an Systempaketen oder an systemd-Units erfordern einen separat geprüften Installationsschritt. Aktiviere die Automatik nur, wenn du diesen Änderungen am Anwendungsprogramm vertraust.
+
+### Ablauf und Sicherungen
+
+1. BorstiMon sperrt parallele Wartungsläufe. Die Versionsprüfung und der Build laufen vor der Dienstpause. Ist der Stand bereits aktuell, endet die Prüfung ohne Neustart.
+2. Der Dienst stoppt für eine konsistente Sicherung. Der Updater kopiert Programm, Webdateien und Schlüssel und exportiert die gesamte Datenbank ohne aktive Sitzungen. Er prüft die Prüfsummen, liest das PostgreSQL-Archiv vollständig und prüft den Platz für eine separate Wiederherstellungsdatenbank.
+3. Erst danach wechselt er Programm und Webdateien. Beim Neustart übernimmt BorstiMon die Schemaänderungen. Die Startprüfung erwartet zweimal hintereinander einen aktiven Dienst, eine erfolgreiche Datenbankprüfung und die installierten Dateien für Anmeldung und Hauptskript.
+4. Bei einer fehlgeschlagenen Startprüfung stellt der Updater das vorherige Paket mit seiner Datenbank und seinem Schlüssel wieder her. Eine zurückgesetzte Version wird bei geplanten Läufen übersprungen. Eine neuere Version oder ein bewusst gestartetes manuelles Update kann erneut eingespielt werden.
+
+Plane das Wartungsfenster auch für den Datenbankexport ein. Dauer und Platzbedarf hängen vom Datenumfang ab. Die letzten drei vollständigen Wartungssicherungen liegen nach erfolgreicher Wartung unter `/var/backups/borstimon-updates/`, die passenden Schlüssel getrennt unter `/var/lib/borstimon-updates/keys/`. Diese lokalen Sicherungen sind nur für Root vorgesehen. Sie ergänzen die regulären Sicherungen unter **System**. Sichere beide Teile getrennt extern.
+
+### Zurücksetzen
+
+**Ein Rollback setzt auch Gerätekonfiguration, Konten und Messwerte auf den Sicherungszeitpunkt zurück.** Der manuelle Rollback sichert den aktuellen Stand zuvor erneut. Für einen bewusst unbeaufsichtigten Aufruf ist `sudo borstimonctl rollback --confirm` möglich. Bei der Wiederherstellung werden Sitzungen beendet, offene Alarmmails storniert und Messaufträge neu terminiert.
+
+Der Updater stellt zuerst eine separate PostgreSQL-Datenbank wieder her und wechselt die Namen in einer Transaktion. Die verdrängte Datenbank bleibt unter `borstimon_alt_…` erhalten. Diese Datenbanken und eventuell nach einem Fehler verbliebene `borstimon_stage_…` belegen weiter Speicher. Prüfe sie nach erfolgreicher Wiederherstellung und entferne nur eindeutig entbehrliche Kopien. Andere offene Verbindungen zur Datenbank können den Namenstausch verhindern.
+
+Bei einem Abbruch etwa durch Stromausfall zuerst `sudo borstimonctl status` und die Dienstprotokolle prüfen. Behebe die Ursache, etwa fehlenden Speicherplatz oder externe Datenbankverbindungen, und führe bei angezeigter unterbrochener Wartung `sudo borstimonctl recover` aus. Der Befehl nutzt den gespeicherten Stand vor dem Wechsel. Anschließend Anmeldung, aktuelle Messungen und Benachrichtigungen prüfen.
 
 ## Dashboard und Navigation
 

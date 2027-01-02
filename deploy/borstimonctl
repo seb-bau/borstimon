@@ -1,0 +1,398 @@
+#!/bin/bash
+set -Eeuo pipefail
+umask 077
+export PATH=/usr/local/go/bin:/usr/bin:/usr/sbin:/bin:/sbin
+export LC_ALL=C
+
+state=/var/lib/borstimon-updates
+archives=/var/backups/borstimon-updates
+cache=/var/cache/borstimon-build
+source_url=https://github.com/seb-bau/borstimon.git
+binary=/usr/local/bin/borstimon
+web=/usr/share/borstimon
+key=/var/lib/borstimon/snmp.key
+unit=/etc/systemd/system/borstimon.service
+controller=/usr/local/sbin/borstimonctl
+health=http://127.0.0.1:8787
+command_name=${1:-help}
+work=
+build_dir=
+
+fail() {
+    echo "$*" >&2
+    exit 1
+}
+
+usage() {
+    echo "Aufruf: sudo borstimonctl status | check | update | rollback [--confirm] | recover | auto on | auto off"
+}
+
+builder() {
+    runuser -u borstimon-build -- env -i HOME="$cache" PATH="$PATH" GOTOOLCHAIN=auto GIT_TERMINAL_PROMPT=0 "$@"
+}
+
+database() {
+    runuser -u "$1" -- env -i PATH="$PATH" PGCONNECT_TIMEOUT=5 "${@:2}"
+}
+
+sql() {
+    database postgres psql -X -w -v ON_ERROR_STOP=1 -At -d postgres "$@"
+}
+
+write_state() {
+    printf '%s\n' "$2" > "$state/$1.tmp"
+    mv -fT "$state/$1.tmp" "$state/$1"
+}
+
+read_state() {
+    if [[ -f $state/$1 ]]; then
+        cat "$state/$1"
+    else
+        printf '%s' "$2"
+    fi
+}
+
+prepare_builder() {
+    if ! getent passwd borstimon-build >/dev/null; then
+        useradd --system --user-group --no-create-home --home-dir "$cache" --shell /usr/sbin/nologin borstimon-build
+    fi
+    [[ $(id -u borstimon-build) != 0 && $(id -gn borstimon-build) == borstimon-build ]] || fail "Ungültiges Baukonto."
+    install -d -m 0700 -o borstimon-build -g borstimon-build "$cache"
+}
+
+fetch_main() {
+    repo=$cache/upstream.git
+    if ! builder test -d "$repo"; then
+        builder git init --quiet --bare "$repo"
+    fi
+    builder git --git-dir="$repo" fetch --quiet --no-tags "$source_url" refs/heads/main
+    revision=$(builder git --git-dir="$repo" rev-parse --verify 'FETCH_HEAD^{commit}')
+    [[ $revision =~ ^[0-9a-f]{40}$ ]] || fail "Ungültige Git-Version."
+    if [[ $current =~ ^[0-9a-f]{40}$ ]]; then
+        builder git --git-dir="$repo" merge-base --is-ancestor "$current" "$revision" ||
+            fail "Der neue Stand baut nicht auf der installierten Version auf. Bitte die Versionshistorie prüfen."
+    fi
+}
+
+prepare_release() {
+    echo "Bereite Version $revision vor."
+    local candidate_dir
+    candidate_dir=$(builder mktemp -d "$cache/build.XXXXXXXX")
+    [[ $candidate_dir =~ ^/var/cache/borstimon-build/build\.[a-zA-Z0-9]+$ ]] || fail "Ungültiges Bauverzeichnis."
+    build_dir=$candidate_dir
+    if [[ $command_name == install ]]; then
+        (cd "$checkout" && tar -cf - -- *.go go.mod go.sum prototype deploy/web-files) | builder tar -xf - -C "$build_dir"
+    else
+        builder git --git-dir="$repo" archive "$revision" -- '*.go' go.mod go.sum prototype deploy/web-files | builder tar -xf - -C "$build_dir"
+    fi
+    builder go -C "$build_dir" mod verify
+    builder go -C "$build_dir" build -mod=readonly -buildvcs=false -trimpath -ldflags "-X main.releaseRevision=$revision" -o app .
+    mkdir "$work/web"
+    builder cat "$build_dir/app" > "$work/app"
+    chmod 0755 "$work/app"
+    builder cat "$build_dir/deploy/web-files" > "$work/files"
+    while IFS= read -r asset; do
+        [[ $asset =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]*\.(html|css|js|webp|svg|png|woff2)$ ]] || fail "Ungültiger Webdateiname."
+        builder cat "$build_dir/prototype/$asset" > "$work/web/$asset"
+        [[ -s $work/web/$asset ]] || fail "Webdatei fehlt: $asset"
+    done < "$work/files"
+    [[ -s $work/web/live.js ]] || fail "live.js fehlt."
+    grep -q 'id="login"' "$work/web/live.html" || fail "Ungültige Anmeldeseite."
+    printf '%s\n' "$revision" > "$work/version"
+}
+
+provision() {
+    if ! getent passwd borstimon >/dev/null; then
+        useradd --system --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin borstimon
+    fi
+    [[ $(id -gn borstimon) == borstimon && $(id -u borstimon) != 0 ]] || fail "Ungültiges Dienstkonto."
+    install -d -m 0700 -o borstimon -g borstimon /var/backups/borstimon
+    systemctl start postgresql
+    local role owner capability diagnostic
+    role=$(sql -c "SELECT rolcanlogin AND NOT rolsuper AND NOT rolcreatedb AND NOT rolcreaterole FROM pg_roles WHERE rolname='borstimon'")
+    if [[ -z $role ]]; then
+        database postgres createuser --no-createdb --no-createrole --no-superuser borstimon
+    elif [[ $role != t ]]; then
+        fail "Vorhandene PostgreSQL-Rolle passt nicht zum Dienst."
+    fi
+    owner=$(sql -c "SELECT pg_get_userbyid(datdba) FROM pg_database WHERE datname='borstimon'")
+    if [[ -z $owner ]]; then
+        database postgres createdb --owner=borstimon borstimon
+    elif [[ $owner != borstimon || $(database borstimon psql -X -w -v ON_ERROR_STOP=1 -At -d borstimon -c "SELECT count(*) FROM pg_tables WHERE schemaname NOT IN ('pg_catalog','information_schema')") != 0 ]]; then
+        fail "Datenbank borstimon existiert ohne vollständige Installation. Bitte den Bestand prüfen."
+    fi
+    install -d -m 0755 /usr/local/bin "$web"
+    install -m 0644 "$checkout/deploy/borstimon.service" "$unit"
+    capability=$unit.d/20-borstimon-ping.conf
+    if diagnostic=$(runuser -u borstimon -- setpriv --no-new-privs /usr/bin/ping -n -q -c 1 -W 1 -- 127.0.0.1 2>&1); then
+        rm -f "$capability"
+    else
+        case "$diagnostic" in
+            *"Operation not permitted"*|*"Permission denied"*) ;;
+            *) fail "Lokaler Ping-Test fehlgeschlagen. $diagnostic" ;;
+        esac
+        echo "Das Dienstkonto benötigt CAP_NET_RAW für Ping. Aktiviere die Berechtigung nur für BorstiMon."
+        install -d -m 0755 "$unit.d"
+        install -m 0644 "$checkout/deploy/20-borstimon-ping.conf" "$capability"
+    fi
+}
+
+standard_install() {
+    [[ -x $binary && -f $unit && -f $web/live.html && -f $key && ! -L $key ]] || fail "Installation unvollständig. Dateien und Schlüssel prüfen."
+    local settings files
+    settings=$(systemctl show -p Environment --value borstimon)
+    files=$(systemctl show -p EnvironmentFiles --value borstimon)
+    [[ -z $files && $settings != *BORSTIMON_DSN=* && $settings != *STATE_DIRECTORY=* ]] || fail "Automatische Updates benötigen die lokale Standarddatenbank und das Standardverzeichnis."
+    [[ $(systemctl show -p StateDirectory --value borstimon) == borstimon && $(systemctl show -p User --value borstimon) == borstimon ]] ||
+        fail "Abweichendes Dienstkonto oder Datenverzeichnis."
+    [[ $(sql -c "SELECT pg_get_userbyid(datdba) FROM pg_database WHERE datname='borstimon'") == borstimon ]] || fail "Datenbankbesitzer prüfen."
+    database borstimon psql -X -w -v ON_ERROR_STOP=1 -d borstimon -c 'SELECT id FROM devices LIMIT 0' >/dev/null
+}
+
+activate() {
+    local package=$1 asset
+    install -d -m 0755 "$web"
+    for asset in "$package"/web/*; do
+        install -m 0644 "$asset" "$web/$(basename "$asset").new"
+        mv -fT "$web/$(basename "$asset").new" "$web/$(basename "$asset")"
+    done
+    install -m 0755 "$package/app" "$binary.new"
+    mv -fT "$binary.new" "$binary"
+    write_state current "$(<"$package/version")"
+}
+
+start_checked() {
+    local attempt successes=0
+    systemctl start borstimon
+    for attempt in {1..20}; do
+        if systemctl is-active --quiet borstimon &&
+            [[ $(curl -sS --noproxy '*' --max-time 2 -o /dev/null -w '%{http_code}' "$health/api/health" 2>/dev/null) == 204 ]] &&
+            curl -fsS --noproxy '*' --max-time 2 "$health/" 2>/dev/null | cmp -s - "$web/live.html" &&
+            curl -fsS --noproxy '*' --max-time 2 "$health/live.js" 2>/dev/null | cmp -s - "$web/live.js"; then
+            successes=$((successes+1))
+            if (( successes >= 2 )); then return 0; fi
+        else
+            successes=0
+        fi
+        sleep 1
+    done
+    fail "Dienst oder Weboberfläche hat die Startprüfung nicht bestanden."
+}
+
+verify_snapshot() {
+    local id=$1
+    [[ $id =~ ^[0-9]{8}T[0-9]{6}Z-[0-9]+$ && -f $archives/$id/checksums ]] || fail "Wiederherstellungspunkt fehlt."
+    (cd "$archives/$id" && sha256sum --quiet -c checksums)
+    database borstimon pg_restore --exit-on-error --file=/dev/null < "$archives/$id/database.dump"
+}
+
+snapshot() {
+    local folder database_dir size free
+    saved_id="$(date -u +%Y%m%dT%H%M%SZ)-$$"
+    folder=$archives/$saved_id
+    echo "Sichere Programm, Weboberfläche, Datenbank und Schlüssel unter $saved_id."
+    mkdir "$folder" "$folder/web"
+    cp "$binary" "$folder/app"
+    find "$web" -maxdepth 1 -type f -exec cp -t "$folder/web" -- {} +
+    printf '%s\n' "$current" > "$folder/version"
+    runuser -u borstimon -- cat "$key" > "$state/keys/$saved_id"
+    [[ $(stat -c %s "$state/keys/$saved_id") == 32 ]] || fail "Ungültige Schlüsseldatei."
+    database borstimon pg_dump -w -Fc --exclude-table-data=public.sessions -d borstimon > "$folder/database.dump"
+    (cd "$folder" && sha256sum app version web/* database.dump "$state/keys/$saved_id" > checksums)
+    verify_snapshot "$saved_id"
+    database_dir=$(sql -c 'SHOW data_directory')
+    size=$(sql -c "SELECT pg_database_size('borstimon')")
+    free=$(df -B1 --output=avail "$database_dir" | tail -1)
+    (( free >= size )) || fail "Zu wenig freier Speicher für eine separate Wiederherstellungsdatenbank."
+    sync -f "$folder"
+    touch "$folder/complete"
+    write_state pending "$saved_id"
+    sync -f "$state"
+}
+
+prune_snapshots() {
+    local id folder kept=0
+    for folder in "$archives"/*; do
+        [[ -d $folder && -f $folder/complete ]] || continue
+        id=${folder##*/}
+        [[ $id =~ ^[0-9]{8}T[0-9]{6}Z-[0-9]+$ ]] || continue
+        if [[ $id != "$saved_id" ]]; then printf '%s\n' "$id"; fi
+    done | sort -r | while read -r id; do
+        kept=$((kept+1))
+        if (( kept > 2 )); then
+            rm -rf -- "$archives/$id"
+            rm -f -- "$state/keys/$id"
+        fi
+    done
+}
+
+restore_snapshot() {
+    local id=$1 stage displaced
+    verify_snapshot "$id"
+    stage=borstimon_stage_$(date -u +%s)_$$_$RANDOM
+    displaced=borstimon_alt_$(date -u +%s)_$$_$RANDOM
+    echo "Stelle $id zunächst in $stage wieder her."
+    database postgres createdb -O borstimon "$stage"
+    database borstimon pg_restore -w --exit-on-error --single-transaction --no-owner --no-privileges -d "$stage" < "$archives/$id/database.dump"
+    database borstimon psql -w -X -v ON_ERROR_STOP=1 -1 -d "$stage" -c "DELETE FROM sessions;
+        DELETE FROM alert_inputs;
+        UPDATE alert_events SET delivery='cancelled' WHERE delivery='pending';
+        UPDATE ping_sensors SET busy_until='-infinity',next_run=now();
+        UPDATE snmp_sensors SET busy_until='-infinity',next_run=now(),baseline=NULL;" >/dev/null
+    sql -1 -c "ALTER DATABASE borstimon RENAME TO $displaced" -c "ALTER DATABASE $stage RENAME TO borstimon" >/dev/null
+    echo "Bisherige Datenbank bleibt unter $displaced erhalten."
+    runuser -u borstimon -- sh -ec 'umask 077; tmp=$(mktemp /var/lib/borstimon/.restore.XXXXXXXX); cat > "$tmp"; mv -fT "$tmp" /var/lib/borstimon/snmp.key' < "$state/keys/$id"
+    activate "$archives/$id"
+    systemctl reset-failed borstimon || true
+    start_checked
+    echo "Version $(read_state current unbekannt) wiederhergestellt."
+}
+
+recover() {
+    local id
+    id=$(read_state pending '')
+    if [[ -z $id ]]; then
+        [[ -f $state/stopping ]] || fail "Keine unterbrochene Aktualisierung."
+        start_checked
+    else
+        systemctl stop borstimon
+        restore_snapshot "$id"
+    fi
+    rm -f "$state/pending" "$state/stopping"
+}
+
+cleanup() {
+    local result=$?
+    trap - EXIT INT TERM HUP
+    if [[ $build_dir == "$cache"/build.???????? ]]; then
+        builder rm -rf -- "$build_dir" || true
+    fi
+    if [[ $work == "$state"/release.???????? ]]; then
+        rm -rf -- "$work" || true
+    fi
+    if [[ $result != 0 && $armed == yes ]]; then
+        echo "Aktualisierung fehlgeschlagen. Stelle den vorherigen Stand wieder her." >&2
+        echo "Bei einem Abbruch nach Beheben des Fehlers sudo borstimonctl recover ausführen." >&2
+        if [[ $command_name != rollback && -e $state/pending ]]; then
+            printf '%s\n' "$revision" >> "$state/blocked" || true
+        fi
+        recover
+    fi
+    exit "$result"
+}
+
+change_version() {
+    standard_install
+    if [[ $command_name == rollback ]]; then
+        verify_snapshot "$previous"
+        echo "Rollback auf $previous setzt auch Geräte, Konten und Messwerte auf diesen Zeitpunkt zurück."
+        if [[ ${1:-} != --confirm ]]; then
+            [[ -t 0 ]] || fail "Für den unbeaufsichtigten Rollback --confirm angeben."
+            read -r -p "Aktuellen Stand sichern und zurücksetzen? Bitte ja eingeben. " answer
+            [[ $answer == ja ]] || fail "Abgebrochen."
+        fi
+    fi
+    write_state stopping "$current"
+    armed=yes
+    systemctl stop borstimon
+    snapshot
+    if [[ $command_name == rollback ]]; then
+        printf '%s\n' "$current" >> "$state/blocked"
+        restore_snapshot "$previous"
+    else
+        activate "$work"
+        start_checked
+        rm -f "$state/blocked"
+    fi
+    write_state previous "$saved_id"
+    rm -f "$state/pending" "$state/stopping"
+    armed=no
+    echo "Wiederherstellungspunkt: $saved_id"
+    prune_snapshots || echo "Alte Wiederherstellungspunkte konnten nicht vollständig entfernt werden." >&2
+}
+
+if [[ $command_name == help || $command_name == --help ]]; then usage; exit 0; fi
+[[ $EUID == 0 ]] || fail "Bitte mit sudo ausführen."
+cd /
+install -d -m 0700 "$state" "$state/keys" "$archives"
+exec 9>"$state/lock"
+flock -n 9 || fail "Eine Wartung läuft bereits."
+current=$(read_state current unbekannt)
+previous=$(read_state previous '')
+armed=no
+trap cleanup EXIT
+trap 'exit 1' INT TERM HUP
+
+case "$command_name" in
+    status)
+        echo "Installierte Version: $current"
+        echo "Letzter Wiederherstellungspunkt: ${previous:-keiner}"
+        if systemctl is-enabled --quiet borstimon-update.timer; then echo "Automatische Updates aktiviert."; else echo "Automatische Updates deaktiviert."; fi
+        if [[ -f $state/blocked ]]; then echo "Für die Automatik gesperrt: $(read_state blocked '')"; fi
+        if [[ -f $state/stopping || -f $state/pending ]]; then echo "Wartung unterbrochen. sudo borstimonctl recover ausführen."; fi
+        exit 0 ;;
+    recover)
+        recover
+        exit 0 ;;
+    auto)
+        case "${2:-}" in
+            on) systemctl enable --now borstimon-update.timer ;;
+            off) systemctl disable --now borstimon-update.timer ;;
+            *) usage; exit 2 ;;
+        esac
+        exit 0 ;;
+esac
+[[ ! -e $state/pending && ! -e $state/stopping ]] || fail "Unterbrochene Wartung. Zuerst sudo borstimonctl recover ausführen."
+case "$command_name" in
+    rollback)
+        change_version "${2:-}"
+        exit 0 ;;
+    install)
+        checkout=${2:?Projektverzeichnis fehlt}
+        [[ $checkout == /* && -f $checkout/go.mod ]] || fail "Ungültiges Projektverzeichnis."
+        prepare_builder
+        revision=$(git -c safe.directory="$checkout" -C "$checkout" rev-parse --verify HEAD 2>/dev/null || echo lokal)
+        [[ $revision =~ ^[0-9a-f]{40}$ || $revision == lokal ]] || fail "Ungültiger Versionsstand."
+        ;;
+    check|update|scheduled)
+        if [[ $command_name == scheduled ]] && ! systemctl is-active --quiet borstimon; then
+            echo "Der Monitoring-Dienst ist gestoppt. Überspringe die Aktualisierung."
+            exit 0
+        fi
+        fetch_main
+        echo "Installiert: $current"
+        echo "Verfügbar:   $revision"
+        if [[ $revision == "$current" ]]; then echo "BorstiMon ist aktuell."; exit 0; fi
+        if [[ $command_name == check ]]; then echo "Update verfügbar."; exit 0; fi
+        if [[ $command_name == scheduled && -f $state/blocked ]] && grep -Fxq "$revision" "$state/blocked"; then
+            echo "Version wurde zurückgesetzt. Warte auf eine neuere Version."
+            exit 0
+        fi
+        ;;
+    *) usage; exit 2 ;;
+esac
+work=$(mktemp -d "$state/release.XXXXXXXX")
+prepare_release
+if [[ $command_name == install ]]; then
+    install -m 0755 "$checkout/deploy/borstimonctl" "$controller.new"
+    mv -fT "$controller.new" "$controller"
+    install -m 0644 "$checkout"/deploy/borstimon-update.{service,timer} /etc/systemd/system/
+    systemctl daemon-reload
+fi
+if [[ $command_name == install && ! -e $binary && ! -e $unit ]]; then
+    provision
+    activate "$work"
+    systemctl daemon-reload
+    systemctl enable borstimon
+    start_checked
+    echo "BorstiMon läuft auf $health"
+    if [[ -t 0 ]]; then
+        read -r -p "Erstes Administratorkonto (Enter für später): " admin
+        if [[ -n $admin ]]; then runuser -u borstimon -- "$binary" admin "$admin"; fi
+    fi
+    echo "Administrator anlegen mit sudo -u borstimon /usr/local/bin/borstimon admin NAME"
+    echo "Optional tägliche Updates aktivieren mit sudo borstimonctl auto on"
+else
+    change_version
+fi
+echo "Aktive Version: $(read_state current unbekannt)"
