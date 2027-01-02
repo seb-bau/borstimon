@@ -223,6 +223,8 @@ form > small:not(:empty) { margin:-9px 0 16px }
 .check:has(input:disabled) { color:var(--muted) }
 .check + label:not(.check) { margin-top:16px }
 .tools input { flex:1 1 160px }
+.basicChecks { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px }
+#webPreview,.legend strong { overflow-wrap:anywhere }
 .picker { display:grid; gap:8px }
 .picker button { justify-content:flex-start; text-align:left; width:100%; padding:12px 14px; border-color:var(--line) }
 .picker button:hover:not(:disabled) { background:var(--soft); border-color:var(--accent); color:var(--accent) }
@@ -319,7 +321,7 @@ form > small:not(:empty) { margin:-9px 0 16px }
   .actions small { width:100% }
   .chart { gap:7px; font-size:10px }
   .chart svg { height:150px }
-  .alarmFields,.protocols { grid-template-columns:1fr; gap:2px }
+  .basicChecks,.alarmFields,.protocols { grid-template-columns:1fr; gap:2px }
   .alarmRow { flex-wrap:wrap }
   .alarmRow div { flex-basis:65% }
   .port,.oid { grid-template-columns:1fr auto; gap:6px }
