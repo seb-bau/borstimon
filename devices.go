@@ -16,6 +16,8 @@ import (
 type deviceInput struct {
 	Name, Address, Group string
 	Dependency           *int64
+	Sources              []int64
+	WithoutSchedules     bool
 }
 
 func (input *deviceInput) normalize() bool {
@@ -27,7 +29,11 @@ func (input *deviceInput) normalize() bool {
 
 func (s sensorEngine) saveDevice(w http.ResponseWriter, r *http.Request) {
 	var input deviceInput
-	if !decode(w, r, &input) {
+	if !decodeLimit(w, r, &input, 256<<10) {
+		return
+	}
+	if (input.Sources != nil || input.WithoutSchedules) && (r.PathValue("id") == "" || r.Method != http.MethodPost || !validSources(input.Sources)) {
+		http.Error(w, "Ungültige Sensorauswahl.", 400)
 		return
 	}
 	if !input.normalize() {
@@ -58,22 +64,27 @@ func (s sensorEngine) saveDevice(w http.ResponseWriter, r *http.Request) {
 	if r.Method == "POST" {
 		err = tx.QueryRowContext(ctx, "INSERT INTO devices(name,address,group_name) VALUES($1,$2,$3) RETURNING id", input.Name, input.Address, input.Group).Scan(&id)
 		if err == nil && origin > 0 {
-			_, err = tx.ExecContext(ctx, `WITH copied AS (
-   INSERT INTO ping_sensors(device_id,interval_s,paused,schedule_id) SELECT $1,interval_s,true,schedule_id FROM ping_sensors WHERE device_id=$2)
-   INSERT INTO snmp_sensors(device_id,kind,target,label,speed,interval_s,paused,web_config,network_config,schedule_id)
-   SELECT $1,kind,target,label,speed,interval_s,true,web_config,network_config,schedule_id FROM snmp_sensors WHERE device_id=$2`, id, origin)
+			var count int
+			err = tx.QueryRowContext(ctx, `WITH copied AS (
+   INSERT INTO ping_sensors(device_id,interval_s,paused,schedule_id)
+   SELECT $1,interval_s,true,CASE WHEN NOT $4::boolean THEN schedule_id END FROM ping_sensors
+   WHERE device_id=$2 AND ($3::bigint[] IS NULL OR -id=ANY($3)) RETURNING id),
+   other AS (INSERT INTO snmp_sensors(device_id,kind,target,label,speed,interval_s,paused,web_config,network_config,schedule_id)
+   SELECT $1,kind,target,label,speed,interval_s,true,web_config,network_config,CASE WHEN NOT $4 THEN schedule_id END
+   FROM snmp_sensors WHERE device_id=$2 AND ($3 IS NULL OR id=ANY($3)) RETURNING id)
+   SELECT (SELECT count(*) FROM copied)+(SELECT count(*) FROM other)`, id, origin, pq.Array(input.Sources), input.WithoutSchedules).Scan(&count)
+			if err == nil && input.Sources != nil && count != len(input.Sources) {
+				http.Error(w, "Die Sensorauswahl hat sich geändert. Bitte Gerät erneut öffnen.", 409)
+				return
+			}
 		}
 	} else {
 		_, err = tx.ExecContext(ctx, "UPDATE devices SET name=$2,address=$3,group_name=$4 WHERE id=$1", id, input.Name, input.Address, input.Group)
 		if err == nil && (old.Address != input.Address || old.Group != input.Group) {
-			err = resetDevice(ctx, tx, id, old.Address != input.Address)
+			err = resetDevices(ctx, tx, []int64{id}, old.Address != input.Address)
 		}
 		if err == nil && old.Group != input.Group {
-			_, err = tx.ExecContext(ctx, `WITH obsolete AS (SELECT $1::text AS name WHERE NOT EXISTS (SELECT 1 FROM devices WHERE group_name=$1)),
-    removed AS (DELETE FROM snmp_groups WHERE group_name IN (SELECT name FROM obsolete)),
-    logins AS (DELETE FROM ssh_groups WHERE group_name IN (SELECT name FROM obsolete)),
-    rules AS (DELETE FROM alert_rules WHERE scope IN (SELECT 'g:'||name FROM obsolete))
-    DELETE FROM alert_windows WHERE scope IN (SELECT 'g:'||name FROM obsolete)`, old.Group)
+			err = removeEmptyGroups(ctx, tx, []string{old.Group})
 		}
 	}
 	if err == nil && origin > 0 && old.Address != input.Address {
@@ -110,16 +121,16 @@ func (s sensorEngine) saveDevice(w http.ResponseWriter, r *http.Request) {
 	reply(w, raw)
 }
 
-func resetDevice(ctx context.Context, tx *sql.Tx, id int64, changed bool) error {
+func resetDevices(ctx context.Context, tx *sql.Tx, ids []int64, changed bool) error {
 	if changed {
-		if _, err := tx.ExecContext(ctx, `WITH pins AS (DELETE FROM ssh_hosts WHERE device_id=$1),
-   logins AS (DELETE FROM ssh_devices WHERE device_id=$1)
-   DELETE FROM snmp_devices WHERE device_id=$1`, id); err != nil {
+		if _, err := tx.ExecContext(ctx, `WITH pins AS (DELETE FROM ssh_hosts WHERE device_id=ANY($1::bigint[])),
+   logins AS (DELETE FROM ssh_devices WHERE device_id=ANY($1::bigint[]))
+   DELETE FROM snmp_devices WHERE device_id=ANY($1::bigint[])`, pq.Array(ids)); err != nil {
 			return err
 		}
 	}
 	_, err := tx.ExecContext(ctx, `WITH p AS (
- UPDATE ping_sensors SET generation=generation+1,busy_until='-infinity',next_run=now() WHERE device_id=$1 RETURNING id),
+ UPDATE ping_sensors SET generation=generation+1,busy_until='-infinity',next_run=now() WHERE device_id=ANY($1::bigint[]) RETURNING id),
  s AS (
  UPDATE snmp_sensors t SET generation=generation+1,busy_until='-infinity',baseline=NULL,next_run=now(),
  last_answer=CASE WHEN $2 THEN NULL ELSE last_answer END,
@@ -127,13 +138,13 @@ func resetDevice(ctx context.Context, tx *sql.Tx, id int64, changed bool) error 
  paused=paused OR $2 OR CASE WHEN kind IN ('certificate','content','tcp','dns') THEN false
  WHEN starts_with(kind,'ssh_') THEN NOT EXISTS(
   SELECT 1 FROM devices d LEFT JOIN ssh_devices c ON c.device_id=d.id LEFT JOIN ssh_groups g ON g.group_name=d.group_name
-  JOIN ssh_hosts h ON h.device_id=d.id AND h.port=coalesce(c.port,g.port) WHERE d.id=$1)
+  JOIN ssh_hosts h ON h.device_id=d.id AND h.port=coalesce(c.port,g.port) WHERE d.id=t.device_id)
  ELSE NOT EXISTS(SELECT 1 FROM devices d LEFT JOIN snmp_devices c ON c.device_id=d.id LEFT JOIN snmp_groups g ON g.group_name=d.group_name
-  WHERE d.id=$1 AND coalesce(c.port,g.port) IS NOT NULL) END
- WHERE device_id=$1 RETURNING id),
+  WHERE d.id=t.device_id AND coalesce(c.port,g.port) IS NOT NULL) END
+ WHERE device_id=ANY($1::bigint[]) RETURNING id),
  inputs AS (DELETE FROM alert_inputs WHERE ping_id IN (SELECT id FROM p) OR sensor_id IN (SELECT id FROM s)),
  states AS (DELETE FROM alert_states WHERE ping_id IN (SELECT id FROM p) OR sensor_id IN (SELECT id FROM s))
- UPDATE alert_events SET delivery='cancelled' WHERE device_id=$1 AND delivery='pending'`, id, changed)
+ UPDATE alert_events SET delivery='cancelled' WHERE device_id=ANY($1::bigint[]) AND delivery='pending'`, pq.Array(ids), changed)
 	return err
 }
 
