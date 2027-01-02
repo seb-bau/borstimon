@@ -1,0 +1,12 @@
+[Unit]
+Description=BorstiMon automatisch aktualisieren
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/borstimonctl scheduled
+TimeoutStartSec=2h
+TimeoutStopSec=30min
+KillMode=mixed
+UMask=0077

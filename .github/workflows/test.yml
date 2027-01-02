@@ -9,20 +9,24 @@ jobs:
       matrix:
         os: [ubuntu-24.04, ubuntu-26.04]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
+          fetch-depth: 0
       - name: Systempakete und lokalen SNMP-Testdienst bereitstellen
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends postgresql iputils-ping iproute2 snmpd openssh-server
+          sudo apt-get install -y --no-install-recommends golang-go git postgresql postgresql-client iputils-ping iproute2 snmpd openssh-server
           cat /etc/os-release
           psql --version
       - name: Anwendung bauen
         run: |
           go version
+          sh -n deploy/install.sh
+          bash -n deploy/borstimonctl
+          sh -n tests/update.sh
           go mod verify
           go vet ./...
           go build -o borstimon .
@@ -45,7 +49,7 @@ jobs:
           BORSTIMON_TEST_DSN="host=/var/run/postgresql dbname=borstimon_test sslmode=disable jit=off" BORSTIMON_TEST_PING=1 BORSTIMON_TEST_BACKUP=1 go test -race -v ./...
       - name: Dienst installieren und erste Messung prüfen
         run: |
-          sudo sh deploy/install.sh
+          sudo sh deploy/install.sh --no-packages </dev/null
           sudo systemd-analyze verify /etc/systemd/system/borstimon.service
           password=$(openssl rand -hex 24)
           printf "%s\n" "$password" | sudo -u borstimon /usr/local/bin/borstimon admin ci-admin
@@ -79,3 +83,5 @@ jobs:
           trap 'kill "$agent"' EXIT
           sleep 2
           sh tests/snmp.sh
+      - name: Updates, Startfehler und Rollback mit lokalem Git-Repository prüfen
+        run: sh tests/update.sh

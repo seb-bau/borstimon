@@ -253,7 +253,15 @@ func (m *systemMonitor) run(ctx context.Context, key []byte) {
 	}
 }
 
+var releaseRevision string
+
 func buildVersion() string {
+	if len(releaseRevision) == 40 {
+		return releaseRevision[:12]
+	}
+	if releaseRevision != "" {
+		return "Lokaler Build"
+	}
 	if info, ok := debug.ReadBuildInfo(); ok {
 		for _, setting := range info.Settings {
 			if setting.Key == "vcs.revision" && len(setting.Value) >= 12 {
